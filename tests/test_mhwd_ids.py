@@ -1,4 +1,3 @@
-
 import contextlib
 import io
 import os
@@ -8,6 +7,108 @@ import unittest
 from unittest.mock import patch
 
 from nvidia_driver_assistant import cli, mhwd_ids
+
+
+class SupportedBranchDiscoveryTests(unittest.TestCase):
+
+    def test_returns_all_compatible_branches_in_priority_order(self):
+        supported_documents = {
+            "6xx": {"1abc"},
+            "580": {"1380"},
+            "470": {"1380"},
+            "390": {"1380"},
+            "340": {"1380"},
+        }
+
+        with patch.dict(
+            mhwd_ids.supported_chips.SUPPORTED_CHIPS_BY_DRIVER,
+            supported_documents,
+            clear=True,
+        ):
+            branches = mhwd_ids.get_supported_branches("1380")
+
+        self.assertEqual(
+            branches,
+            ["580", "470", "390", "340"],
+        )
+
+    def test_latest_branch_is_reported_as_latest(self):
+        supported_documents = {
+            "6xx": {"1380"},
+            "580": {"1380"},
+            "470": set(),
+            "390": set(),
+            "340": set(),
+        }
+
+        with patch.dict(
+            mhwd_ids.supported_chips.SUPPORTED_CHIPS_BY_DRIVER,
+            supported_documents,
+            clear=True,
+        ):
+            branches = mhwd_ids.get_supported_branches("1380")
+
+        self.assertEqual(
+            branches,
+            ["latest", "580"],
+        )
+
+    def test_accepts_prefixed_pci_device_id(self):
+        supported_documents = {
+            "6xx": set(),
+            "580": {"1380"},
+            "470": {"1380"},
+            "390": set(),
+            "340": set(),
+        }
+
+        with patch.dict(
+            mhwd_ids.supported_chips.SUPPORTED_CHIPS_BY_DRIVER,
+            supported_documents,
+            clear=True,
+        ):
+            branches = mhwd_ids.get_supported_branches("0x1380")
+
+        self.assertEqual(
+            branches,
+            ["580", "470"],
+        )
+
+    def test_returns_empty_list_for_unknown_device_id(self):
+        supported_documents = {
+            "6xx": {"1abc"},
+            "580": {"2def"},
+            "470": {"3abc"},
+            "390": {"4def"},
+            "340": {"5abc"},
+        }
+
+        with patch.dict(
+            mhwd_ids.supported_chips.SUPPORTED_CHIPS_BY_DRIVER,
+            supported_documents,
+            clear=True,
+        ):
+            branches = mhwd_ids.get_supported_branches("1380")
+
+        self.assertEqual(branches, [])
+
+    def test_rejects_invalid_device_id(self):
+        self.assertEqual(
+            mhwd_ids.get_supported_branches("invalid"),
+            [],
+        )
+        self.assertEqual(
+            mhwd_ids.get_supported_branches("138"),
+            [],
+        )
+        self.assertEqual(
+            mhwd_ids.get_supported_branches("12345"),
+            [],
+        )
+        self.assertEqual(
+            mhwd_ids.get_supported_branches(None),
+            [],
+        )
 
 
 class GenerateMHWDIDsTests(unittest.TestCase):

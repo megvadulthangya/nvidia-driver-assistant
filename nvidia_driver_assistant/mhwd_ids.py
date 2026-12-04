@@ -1,4 +1,3 @@
-
 """Generate and audit Manjaro MHWD NVIDIA PCI ID lists."""
 
 from collections import Counter
@@ -39,6 +38,43 @@ def normalize_branch(branch):
         )
 
     return value
+
+
+def get_supported_branches(device_id):
+    """Return all NVIDIA driver branches supporting one PCI device ID.
+
+    Branches are returned from highest to lowest priority.
+
+    The latest NVIDIA driver document is exposed as "latest", while
+    the older driver documents retain their numeric branch names.
+
+    This function reports hardware compatibility only. It does not
+    check whether the corresponding driver packages are available.
+    """
+    value = str(device_id or "").strip()
+    match = ID_TOKEN_RE.fullmatch(value)
+
+    if not match:
+        return []
+
+    normalized_id = match.group(1).lower()
+    supported_branches = []
+
+    for branch in DRIVER_ORDER:
+        document_branch = (
+            "6xx" if branch == "latest" else branch
+        )
+
+        supported_ids = (
+            supported_chips.SUPPORTED_CHIPS_BY_DRIVER.get(
+                document_branch
+            )
+        )
+
+        if supported_ids and normalized_id in supported_ids:
+            supported_branches.append(branch)
+
+    return supported_branches
 
 
 def _get_document_ids(branch):
