@@ -27,82 +27,142 @@ jobs:
 
           NVIDIA_INDEX_URL="https://download.nvidia.com/XFree86/Linux-x86_64/"
           NVIDIA_CHIPS_BASE="https://us.download.nvidia.com/XFree86/Linux-x86_64"
+          DATA_DIR="nvidia_driver_assistant/data"
 
-          echo "==> Fetching NVIDIA driver directory index..."
-          INDEX_HTML="$(curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 10 "${NVIDIA_INDEX_URL}")"
+          echo "==> Reading the primary NVIDIA branch from PKGBUILD..."
+          PRIMARY_BRANCH="$(sed -nE 's/^[[:space:]]*_primary_branch="([0-9]{3})".*/\1/p' PKGBUILD)"
+
+          if [[ ! "${PRIMARY_BRANCH}" =~ ^[0-9]{3}$ ]]; then
+            echo "ERROR: Could not read a valid _primary_branch from PKGBUILD" >&2
+            exit 1
+          fi
+
+          if (( 10#${PRIMARY_BRANCH} < 600 )); then
+            echo "ERROR: The primary Production Branch must be 600 or newer: ${PRIMARY_BRANCH}" >&2
+            exit 1
+          fi
 
           latest_nvidia_version() {
             local series="$1"
             local version_regex
+            local version
 
-            case "${series}" in
-              6xx) version_regex='6[0-9]{2}\.[0-9]+(\.[0-9]+)?' ;;
-              580|470|390|340) version_regex="${series}\.[0-9]+(\.[0-9]+)?" ;;
-              *)
-                echo "ERROR: Unsupported NVIDIA series: ${series}" >&2
-                return 1
-                ;;
-            esac
+            if [[ ! "${series}" =~ ^[0-9]{3}$ ]]; then
+              echo "ERROR: Unsupported NVIDIA driver series: ${series}" >&2
+              return 1
+            fi
 
-            printf '%s\n' "${INDEX_HTML}" \
+            version_regex="${series}\.[0-9]+(\.[0-9]+)?"
+
+            version="$(printf '%s\n' "${INDEX_HTML}" \
               | grep -oE "${version_regex}" \
               | sort -Vu \
-              | tail -n1
-          }
-
-          download_supportedchips() {
-            local series="$1"
-            local filename="$2"
-            local version="$3"
+              | tail -n1)" || return 1
 
             if [[ -z "${version}" ]]; then
               echo "ERROR: Could not determine latest NVIDIA ${series} version" >&2
               return 1
             fi
 
+            printf '%s\n' "${version}"
+          }
+
+          download_supportedchips() {
+            local series="$1"
+            local filename="$2"
+            local version="$3"
             local url="${NVIDIA_CHIPS_BASE}/${version}/README/supportedchips.html"
+            local output_file="${DATA_DIR}/${filename}"
+
+            if [[ -z "${version}" ]]; then
+              echo "ERROR: Missing NVIDIA ${series} version" >&2
+              return 1
+            fi
+
             echo "==> NVIDIA ${series}: ${version}"
             echo "    ${url}"
 
             curl -fL --retry 5 --retry-delay 2 --connect-timeout 10 \
-              -o "${DATA_DIR}/${filename}" "${url}"
+              -o "${output_file}" "${url}"
 
-            if [[ ! -s "${DATA_DIR}/${filename}" ]]; then
+            if [[ ! -s "${output_file}" ]]; then
               echo "ERROR: NVIDIA ${series} document is empty" >&2
               return 1
             fi
           }
 
-          DATA_DIR="nvidia_driver_assistant/data"
+          echo "==> Fetching NVIDIA driver directory index..."
+          INDEX_HTML="$(curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 10 "${NVIDIA_INDEX_URL}")"
+
+          VERSION_PRIMARY="$(latest_nvidia_version "${PRIMARY_BRANCH}")"
+          VERSION_595="$(latest_nvidia_version 595)"
+          VERSION_580="$(latest_nvidia_version 580)"
+          VERSION_470="$(latest_nvidia_version 470)"
+          VERSION_390="$(latest_nvidia_version 390)"
+          VERSION_340="$(latest_nvidia_version 340)"
+
           mkdir -p "${DATA_DIR}"
 
-          VERSION_6XX="$(latest_nvidia_version 6xx)" || true
-          VERSION_580="$(latest_nvidia_version 580)" || true
-          VERSION_470="$(latest_nvidia_version 470)" || true
-          VERSION_390="$(latest_nvidia_version 390)" || true
-          VERSION_340="$(latest_nvidia_version 340)" || true
+          # Remove stale documents so the parser can only discover the
+          # six documents downloaded for this workflow run.
+          rm -f "${DATA_DIR}"/supportedchips*.html
 
-          download_supportedchips 6xx supportedchips.html "${VERSION_6XX}"
+          download_supportedchips "${PRIMARY_BRANCH}" \
+            "supportedchips${PRIMARY_BRANCH}.html" "${VERSION_PRIMARY}"
+          download_supportedchips 595 supportedchips595.html "${VERSION_595}"
           download_supportedchips 580 supportedchips580.html "${VERSION_580}"
           download_supportedchips 470 supportedchips470.html "${VERSION_470}"
           download_supportedchips 390 supportedchips390.html "${VERSION_390}"
           download_supportedchips 340 supportedchips340.html "${VERSION_340}"
 
-          echo "==> Validating all five NVIDIA documents..."
+          echo "==> Validating all six NVIDIA documents..."
 
-          PYTHONPATH=. python3 - <<'PY'
+          NVIDIA_PRIMARY_BRANCH="${PRIMARY_BRANCH}" PYTHONPATH=. python3 - <<'PY'
+          import os
+
           from nvidia_driver_assistant.supported_chips import (
               SUPPORTED_CHIPS,
+              SUPPORTED_CHIPS_PRIMARY_BRANCH,
               validate_all_documents,
           )
 
-          supported = validate_all_documents()
+          expected_primary = os.environ["NVIDIA_PRIMARY_BRANCH"]
+          if SUPPORTED_CHIPS_PRIMARY_BRANCH != expected_primary:
+              raise SystemExit(
+                  "Primary branch mismatch: PKGBUILD selects %s, "
+                  "but parser discovered %s"
+                  % (expected_primary, SUPPORTED_CHIPS_PRIMARY_BRANCH)
+              )
 
-          for branch in ("6xx", "580", "470", "390", "340"):
-              print("Validated NVIDIA %s: %d device IDs" % (branch, len(supported[branch])))
+          supported = validate_all_documents()
+          expected_branches = (
+              expected_primary,
+              "595",
+              "580",
+              "470",
+              "390",
+              "340",
+          )
+
+          missing = [
+              branch
+              for branch in expected_branches
+              if branch not in supported
+          ]
+          if missing:
+              raise SystemExit(
+                  "Missing validated NVIDIA branches: %s"
+                  % ", ".join(missing)
+              )
+
+          for branch in expected_branches:
+              print(
+                  "Validated NVIDIA %s: %d device IDs"
+                  % (branch, len(supported[branch]))
+              )
 
           print(
-              "RTX 4070 SUPER (2783) latest classification: %s"
+              "RTX 4070 SUPER (2783) primary classification: %s"
               % SUPPORTED_CHIPS.get("2783")
           )
           PY
