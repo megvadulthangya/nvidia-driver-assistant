@@ -13,7 +13,8 @@ class SupportedBranchDiscoveryTests(unittest.TestCase):
 
     def test_returns_all_compatible_branches_in_priority_order(self):
         supported_documents = {
-            "6xx": {"1abc"},
+            "620": {"1abc"},
+            "595": {"2def"},
             "580": {"1380"},
             "470": {"1380"},
             "390": {"1380"},
@@ -32,9 +33,10 @@ class SupportedBranchDiscoveryTests(unittest.TestCase):
             ["580", "470", "390", "340"],
         )
 
-    def test_latest_branch_is_reported_as_latest(self):
+    def test_returns_primary_and_alternative_modern_branches(self):
         supported_documents = {
-            "6xx": {"1380"},
+            "620": {"1380"},
+            "595": {"1380"},
             "580": {"1380"},
             "470": set(),
             "390": set(),
@@ -50,16 +52,35 @@ class SupportedBranchDiscoveryTests(unittest.TestCase):
 
         self.assertEqual(
             branches,
-            ["latest", "580"],
+            ["620", "595", "580"],
+        )
+
+    def test_future_driver_families_are_sorted_numerically(self):
+        supported_documents = {
+            "700": {"1380"},
+            "620": {"1380"},
+            "595": {"1380"},
+            "580": {"1380"},
+        }
+
+        with patch.dict(
+            mhwd_ids.supported_chips.SUPPORTED_CHIPS_BY_DRIVER,
+            supported_documents,
+            clear=True,
+        ):
+            branches = mhwd_ids.get_supported_branches("1380")
+
+        self.assertEqual(
+            branches,
+            ["700", "620", "595", "580"],
         )
 
     def test_accepts_prefixed_pci_device_id(self):
         supported_documents = {
-            "6xx": set(),
+            "620": set(),
+            "595": set(),
             "580": {"1380"},
             "470": {"1380"},
-            "390": set(),
-            "340": set(),
         }
 
         with patch.dict(
@@ -76,11 +97,11 @@ class SupportedBranchDiscoveryTests(unittest.TestCase):
 
     def test_returns_empty_list_for_unknown_device_id(self):
         supported_documents = {
-            "6xx": {"1abc"},
-            "580": {"2def"},
-            "470": {"3abc"},
-            "390": {"4def"},
-            "340": {"5abc"},
+            "620": {"1abc"},
+            "595": {"2def"},
+            "580": {"3abc"},
+            "470": {"4def"},
+            "390": {"5abc"},
         }
 
         with patch.dict(
@@ -134,7 +155,7 @@ class GenerateMHWDIDsTests(unittest.TestCase):
 
             self.assertEqual(os.listdir(tmpdir), [])
 
-    def test_latest_and_6xx_aliases_generate_latest_ids(self):
+    def test_latest_and_6xx_aliases_generate_primary_ids(self):
         with patch.object(
             mhwd_ids,
             "_get_document_ids",
@@ -145,7 +166,7 @@ class GenerateMHWDIDsTests(unittest.TestCase):
         get_ids.assert_called_once_with("latest")
         self.assertTrue(output.endswith("1e02 31c3\n"))
 
-    def test_latest_uses_only_latest_current_document(self):
+    def test_latest_uses_primary_current_document(self):
         with patch.object(
             mhwd_ids.supported_chips,
             "parse_current",
@@ -154,7 +175,7 @@ class GenerateMHWDIDsTests(unittest.TestCase):
             ids = mhwd_ids._get_document_ids("latest")
 
         parser.assert_called_once_with(
-            mhwd_ids.supported_chips._CHIPS_FILE
+            mhwd_ids.supported_chips.get_primary_document_path()
         )
         self.assertEqual(ids, {"1e02", "31c3"})
 
@@ -234,7 +255,6 @@ class CheckMHWDIDsTests(unittest.TestCase):
             self.assertEqual(len(reports), 1)
             self.assertTrue(reports[0]["matches"])
 
-            # The audit must not change the original file.
             self.assertEqual(
                 path.read_text(encoding="ascii"),
                 original,

@@ -32,7 +32,7 @@ def normalize_branch(branch):
 
     if value not in DRIVER_FILES:
         raise ValueError(
-            "Unsupported NVIDIA driver branch: %s. Supported branches: "
+            "Unsupported MHWD ID branch: %s. Supported branches: "
             "latest (or 6xx), 580, 470, 390 and 340."
             % branch
         )
@@ -41,15 +41,11 @@ def normalize_branch(branch):
 
 
 def get_supported_branches(device_id):
-    """Return all NVIDIA driver branches supporting one PCI device ID.
+    """Return all NVIDIA branches supporting a PCI device ID.
 
-    Branches are returned from highest to lowest priority.
-
-    The latest NVIDIA driver document is exposed as "latest", while
-    the older driver documents retain their numeric branch names.
-
-    This function reports hardware compatibility only. It does not
-    check whether the corresponding driver packages are available.
+    Branches are returned from highest to lowest numeric priority.
+    Unlike the previous implementation, the result uses explicit
+    numeric branch identifiers, such as 620 and 595.
     """
     value = str(device_id or "").strip()
     match = ID_TOKEN_RE.fullmatch(value)
@@ -58,23 +54,24 @@ def get_supported_branches(device_id):
         return []
 
     normalized_id = match.group(1).lower()
-    supported_branches = []
 
-    for branch in DRIVER_ORDER:
-        document_branch = (
-            "6xx" if branch == "latest" else branch
-        )
+    available_branches = [
+        str(branch)
+        for branch in supported_chips.SUPPORTED_CHIPS_BY_DRIVER
+        if str(branch).isdigit()
+    ]
 
-        supported_ids = (
-            supported_chips.SUPPORTED_CHIPS_BY_DRIVER.get(
-                document_branch
-            )
-        )
+    available_branches.sort(
+        key=int,
+        reverse=True,
+    )
 
-        if supported_ids and normalized_id in supported_ids:
-            supported_branches.append(branch)
-
-    return supported_branches
+    return [
+        branch
+        for branch in available_branches
+        if normalized_id
+        in supported_chips.SUPPORTED_CHIPS_BY_DRIVER[branch]
+    ]
 
 
 def _get_document_ids(branch):
@@ -82,7 +79,7 @@ def _get_document_ids(branch):
     branch = normalize_branch(branch)
 
     if branch == "latest":
-        path = supported_chips._CHIPS_FILE
+        path = supported_chips.get_primary_document_path()
         device_ids = supported_chips.parse_current(path)
 
     elif branch == "580":
