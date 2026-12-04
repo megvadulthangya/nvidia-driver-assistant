@@ -1,12 +1,13 @@
 """Parsers for NVIDIA supportedchips.html documents across driver generations.
 
-Modern NVIDIA driver documents use section anchors and ``devidXXXX``
-table-row IDs. Older 470/390/340 documents use ordinary HTML tables
-with a ``Device PCI ID`` column.
+Modern NVIDIA driver documents may use either:
+- section anchors and ``devidXXXX`` table-row IDs;
+- ordinary product tables with a ``Device PCI ID`` column.
 
-Driver documents are stored as supportedchips<BRANCH>.html files.
-The primary modern driver document is discovered by its numeric
-branch identifier, allowing future driver families such as 700.xx.
+Older 470/390/340 documents also use product tables and append older
+legacy-driver lists after their own supported products.
+
+All documents are stored as supportedchips<BRANCH>.html files.
 """
 
 import logging
@@ -44,8 +45,6 @@ _LEGACY_INTRO_RE = re.compile(
     r"|the\s+\d{3}\.xx\s+driver\s+supports\s+the\s+following\s+set\s+of\s+gpus",
     re.IGNORECASE,
 )
-
-_LEGACY_TABLE_BRANCHES = {"340", "390", "470"}
 
 _CHIPS_595_FILE = os.path.join(
     _DATA_DIR,
@@ -109,8 +108,8 @@ def get_available_document_branches(data_dir=None):
 def get_primary_document_branch(data_dir=None):
     """Return the highest available primary modern driver branch.
 
-    The 595 document is an independently tracked alternative branch.
-    It must not replace the primary Production Branch document.
+    The 595 document is independently tracked and does not replace
+    the primary Production Branch document.
     """
     branches = get_available_document_branches(data_dir)
 
@@ -127,12 +126,7 @@ def get_primary_document_branch(data_dir=None):
 
 
 def get_primary_document_path(data_dir=None):
-    """Return the document path for the primary modern driver branch.
-
-    The 620 filename is the source-tree fallback when no documents have
-    been downloaded yet. The installed package selects the actual
-    primary branch from the documents present in its data directory.
-    """
+    """Return the document path for the primary modern driver branch."""
     if data_dir is None:
         data_dir = _DATA_DIR
 
@@ -148,7 +142,6 @@ def get_primary_document_path(data_dir=None):
 
 
 # Retain the historical private name for callers that still reference it.
-# The path now resolves to the explicitly named primary branch document.
 _CHIPS_FILE = get_primary_document_path()
 
 
@@ -222,7 +215,11 @@ class _SupportedChipsHTMLParser(HTMLParser):
 
 
 class _LegacySupportedChipsHTMLParser(HTMLParser):
-    """Read old-style Device PCI ID tables before embedded legacy lists."""
+    """Read product tables before the embedded legacy-driver lists.
+
+    This parser is used for both older NVIDIA documents and newer
+    documents that use the Device PCI ID product-table format.
+    """
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -257,6 +254,7 @@ class _LegacySupportedChipsHTMLParser(HTMLParser):
             self.current_cell_parts = []
 
     def handle_data(self, data):
+        # NVIDIA's legacy-section introduction can be split across tags.
         self.text_probe = (
             self.text_probe + " " + data
         ).lower()[-600:]
@@ -303,6 +301,8 @@ class _LegacySupportedChipsHTMLParser(HTMLParser):
             for cell in cells
         ]
 
+        # NVIDIA can repeat the table header for each product family.
+        # Identify the PCI column independently for every table.
         for index, cell in enumerate(normalized):
             if "device pci id" in cell:
                 self.table_device_id_column = index
@@ -319,6 +319,8 @@ class _LegacySupportedChipsHTMLParser(HTMLParser):
         if column >= len(cells):
             return
 
+        # The PCI-ID cell may contain the device ID followed by subsystem
+        # vendor/device IDs. Only the first token is the PCI device ID.
         matches = _PCI_ID_TOKEN_RE.findall(cells[column])
 
         if not matches:
@@ -356,7 +358,7 @@ def parse_html(content):
 
 
 def parse_legacy_html(content):
-    """Parse older NVIDIA tables, excluding later embedded legacy lists."""
+    """Parse product-table HTML before any embedded legacy-driver lists."""
     if not isinstance(content, str) or not content.strip():
         return None
 
@@ -367,15 +369,15 @@ def parse_legacy_html(content):
         parser.close()
     except Exception as exc:
         logging.warning(
-            "supported_chips: legacy HTML parsing failed: %s",
+            "supported_chips: product-table parsing failed: %s",
             exc,
         )
         return None
 
     if not parser.legacy_section_started:
         logging.warning(
-            "supported_chips: legacy section boundary not found "
-            "in older NVIDIA document"
+            "supported_chips: legacy-section boundary not found "
+            "in product-table document"
         )
         return None
 
@@ -423,8 +425,8 @@ def parse_records(path=None):
     rows = parse_html(content)
 
     if rows is None:
-        logging.warning(
-            "supported_chips: no device rows found in %s",
+        logging.debug(
+            "supported_chips: modern section format not detected in %s",
             path,
         )
 
@@ -432,8 +434,8 @@ def parse_records(path=None):
 
 
 def parse_legacy_records(path):
-    """Return old-style table records, or None when unavailable."""
-    content = _read_document(path, "legacy")
+    """Return product-table records, or None when unavailable."""
+    content = _read_document(path, "product-table")
 
     if content is None:
         return None
@@ -442,7 +444,7 @@ def parse_legacy_records(path):
 
     if rows is None:
         logging.warning(
-            "supported_chips: no supported-device tables found in %s",
+            "supported_chips: no supported-device product tables found in %s",
             path,
         )
 
@@ -450,45 +452,75 @@ def parse_legacy_records(path):
 
 
 def parse(path=None):
-    """Parse a modern document as {PCI ID: branch}.
+    """Parse a complete NVIDIA document as {PCI ID: branch}.
 
-    If a device ID occurs in both Current and a legacy section,
-    the legacy section wins.
+    Supports both:
+    - section-based documents, where Current and legacy branches
+      are explicitly identified;
+    - product-table documents, where the primary supported-device
+      list appears before the embedded legacy-driver lists.
     """
     rows = parse_records(path)
 
-    if not rows:
+    if rows:
+        result = {}
+
+        for row in rows:
+            device_id = row["device_id"]
+            branch = row["branch"]
+
+            # Preserve the existing precedence:
+            # an explicit legacy row wins over a Current row.
+            if device_id not in result or branch != "current":
+                result[device_id] = branch
+
+        return result or None
+
+    if path is None:
+        path = get_primary_document_path()
+
+    table_rows = parse_legacy_records(path)
+
+    if not table_rows:
         return None
 
-    result = {}
-
-    for row in rows:
-        device_id = row["device_id"]
-        branch = row["branch"]
-
-        if device_id not in result or branch != "current":
-            result[device_id] = branch
-
-    return result or None
+    return {
+        row["device_id"]: "current"
+        for row in table_rows
+    }
 
 
 def parse_current(path=None):
-    """Return IDs in a modern document's Current table only."""
+    """Return IDs in a document's primary supported-device list.
+
+    First try NVIDIA's section-based format. If it is not present,
+    fall back to the product-table format used by the 620 and 595
+    documents and by the older legacy documents.
+    """
     if path is None:
         path = _CHIPS_580_FILE
 
     rows = parse_records(path)
 
-    if not rows:
+    if rows:
+        result = {
+            row["device_id"]
+            for row in rows
+            if row["branch"] == "current"
+        }
+
+        if result:
+            return result
+
+    table_rows = parse_legacy_records(path)
+
+    if not table_rows:
         return None
 
-    result = {
+    return {
         row["device_id"]
-        for row in rows
-        if row["branch"] == "current"
-    }
-
-    return result or None
+        for row in table_rows
+    } or None
 
 
 def parse_legacy_supportedchips(path):
@@ -507,8 +539,9 @@ def parse_legacy_supportedchips(path):
 def load_supported_driver_sets(data_dir=None):
     """Load every available branch document into independent device-ID sets.
 
-    Old 340/390/470 documents use the legacy table parser.
-    580 and newer documents use the modern Current-table parser.
+    The document parser is selected by content format, not by the
+    numeric driver branch. This allows future driver families to use
+    either supportedchips document structure.
     """
     if data_dir is None:
         data_dir = _DATA_DIR
@@ -521,10 +554,7 @@ def load_supported_driver_sets(data_dir=None):
             data_dir,
         )
 
-        if branch in _LEGACY_TABLE_BRANCHES:
-            supported_ids = parse_legacy_supportedchips(path)
-        else:
-            supported_ids = parse_current(path)
+        supported_ids = parse_current(path)
 
         if not supported_ids:
             logging.warning(
@@ -568,18 +598,13 @@ def validate_documents(primary_path=None, legacy580_path=None):
             "no parseable device rows: %s" % primary_path
         )
 
-    branches = set(primary.values())
-
-    if "current" not in branches:
+    # Both supportedchips document formats may contain only the
+    # primary Current list. The legacy branches are validated using
+    # their own independent documents below.
+    if "current" not in set(primary.values()):
         raise ValueError(
             "Primary NVIDIA supportedchips document has no "
             "parseable Current GPU rows: %s" % primary_path
-        )
-
-    if not any(branch != "current" for branch in branches):
-        raise ValueError(
-            "Primary NVIDIA supportedchips document has no "
-            "parseable legacy GPU rows: %s" % primary_path
         )
 
     if legacy580_path is None:
@@ -596,10 +621,9 @@ def validate_documents(primary_path=None, legacy580_path=None):
 
     logging.info(
         "supported_chips: validated primary branch %s "
-        "(%d device IDs, %d sections) and 580 Current IDs (%d)",
+        "(%d device IDs) and 580 Current IDs (%d)",
         primary_branch,
         len(primary),
-        len(branches),
         len(current580),
     )
 
@@ -655,9 +679,8 @@ def validate_all_documents(
 
         result[branch] = supported_ids
 
-    # The 595 document is mandatory during package validation.
-    # It remains optional for older source-tree callers that do not
-    # provide it and do not have it in the package data directory.
+    # The 595 document is independently tracked.
+    # It is mandatory when explicitly supplied by the build process.
     if legacy595_path is not None or os.path.isfile(_CHIPS_595_FILE):
         path = legacy595_path or _CHIPS_595_FILE
         supported595 = parse_current(path)
