@@ -132,6 +132,217 @@ class SupportedBranchDiscoveryTests(unittest.TestCase):
         )
 
 
+class MHWDPackageDiscoveryTests(unittest.TestCase):
+
+    def _create_package(self, directory, filename):
+        path = pathlib.Path(directory) / filename
+        path.write_bytes(b"")
+        return path
+
+    def test_detects_only_supported_main_driver_utils_packages(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            packages = (
+                "nvidia-utils-620.73.04-1-x86_64.pkg.tar.zst",
+                "nvidia-470xx-utils-470.256.02-2-x86_64.pkg.tar.zst",
+                "nvidia-390xx-utils-390.157-8-x86_64.pkg.tar.zst",
+                "nvidia-340xx-utils-340.108-7-x86_64.pkg.tar.zst",
+                "nvidia-580xx-settings-580.196.11-1-x86_64.pkg.tar.zst",
+                "nvidia-595xx-utils-595.01-1-x86_64.pkg.tar.zst",
+                "lib32-nvidia-470xx-utils-470.256.02-1-x86_64.pkg.tar.zst",
+                "linux618-nvidia-580xx-580.196.11-1-x86_64.pkg.tar.zst",
+            )
+
+            for filename in packages:
+                self._create_package(tmpdir, filename)
+
+            available = mhwd_ids.get_available_mhwd_branches(tmpdir)
+
+        self.assertEqual(
+            available,
+            {"latest", "470", "390", "340"},
+        )
+
+    def test_accepts_supported_arch_package_archive_formats(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self._create_package(
+                tmpdir,
+                "nvidia-470xx-utils-470.256.02-2-x86_64.pkg.tar.xz",
+            )
+            self._create_package(
+                tmpdir,
+                "nvidia-390xx-utils-390.157-8-x86_64.pkg.tar.gz",
+            )
+
+            available = mhwd_ids.get_available_mhwd_branches(tmpdir)
+
+        self.assertEqual(
+            available,
+            {"470", "390"},
+        )
+
+    def test_existing_empty_directory_returns_empty_set(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            available = mhwd_ids.get_available_mhwd_branches(tmpdir)
+
+        self.assertEqual(available, set())
+
+    def test_missing_package_directory_returns_none(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            missing_dir = os.path.join(tmpdir, "missing")
+
+            available = mhwd_ids.get_available_mhwd_branches(missing_dir)
+
+        self.assertIsNone(available)
+
+
+class MHWDSelectableBranchTests(unittest.TestCase):
+
+    def test_gtx_750_ti_falls_back_to_highest_available_compatible_branch(self):
+        supported_documents = {
+            "620": {"2d98"},
+            "595": {"2d99"},
+            "580": {"1380"},
+            "470": {"1380"},
+            "390": {"1380"},
+            "340": {"1380"},
+        }
+
+        with patch.dict(
+            mhwd_ids.supported_chips.SUPPORTED_CHIPS_BY_DRIVER,
+            supported_documents,
+            clear=True,
+        ):
+            with patch.object(
+                mhwd_ids.supported_chips,
+                "SUPPORTED_CHIPS_PRIMARY_BRANCH",
+                "620",
+            ):
+                with patch.object(
+                    mhwd_ids,
+                    "get_available_mhwd_branches",
+                    return_value={"latest", "470", "390", "340"},
+                ):
+                    branch = mhwd_ids.select_mhwd_branch("1380")
+
+        self.assertEqual(branch, "470")
+
+    def test_primary_branch_is_returned_as_current(self):
+        supported_documents = {
+            "620": {"2d98"},
+            "595": {"2d98"},
+            "580": {"2d98"},
+            "470": set(),
+            "390": set(),
+            "340": set(),
+        }
+
+        with patch.dict(
+            mhwd_ids.supported_chips.SUPPORTED_CHIPS_BY_DRIVER,
+            supported_documents,
+            clear=True,
+        ):
+            with patch.object(
+                mhwd_ids.supported_chips,
+                "SUPPORTED_CHIPS_PRIMARY_BRANCH",
+                "620",
+            ):
+                with patch.object(
+                    mhwd_ids,
+                    "get_available_mhwd_branches",
+                    return_value={"latest", "580"},
+                ):
+                    branch = mhwd_ids.select_mhwd_branch("2d98")
+
+        self.assertEqual(branch, "current")
+
+    def test_595_document_does_not_create_an_mhwd_selection(self):
+        supported_documents = {
+            "620": set(),
+            "595": {"1380"},
+            "580": set(),
+            "470": set(),
+            "390": set(),
+            "340": set(),
+        }
+
+        with patch.dict(
+            mhwd_ids.supported_chips.SUPPORTED_CHIPS_BY_DRIVER,
+            supported_documents,
+            clear=True,
+        ):
+            with patch.object(
+                mhwd_ids.supported_chips,
+                "SUPPORTED_CHIPS_PRIMARY_BRANCH",
+                "620",
+            ):
+                with patch.object(
+                    mhwd_ids,
+                    "get_available_mhwd_branches",
+                    return_value={"latest"},
+                ):
+                    branch = mhwd_ids.select_mhwd_branch("1380")
+
+        self.assertIsNone(branch)
+
+    def test_returns_none_when_no_compatible_branch_package_is_available(self):
+        supported_documents = {
+            "620": {"1abc"},
+            "595": set(),
+            "580": {"1380"},
+            "470": {"1380"},
+            "390": set(),
+            "340": set(),
+        }
+
+        with patch.dict(
+            mhwd_ids.supported_chips.SUPPORTED_CHIPS_BY_DRIVER,
+            supported_documents,
+            clear=True,
+        ):
+            with patch.object(
+                mhwd_ids.supported_chips,
+                "SUPPORTED_CHIPS_PRIMARY_BRANCH",
+                "620",
+            ):
+                with patch.object(
+                    mhwd_ids,
+                    "get_available_mhwd_branches",
+                    return_value={"latest", "390"},
+                ):
+                    branch = mhwd_ids.select_mhwd_branch("1380")
+
+        self.assertIsNone(branch)
+
+    def test_missing_live_package_directory_preserves_repository_mode(self):
+        supported_documents = {
+            "620": {"1abc"},
+            "595": {"1380"},
+            "580": {"1380"},
+            "470": {"1380"},
+            "390": set(),
+            "340": set(),
+        }
+
+        with patch.dict(
+            mhwd_ids.supported_chips.SUPPORTED_CHIPS_BY_DRIVER,
+            supported_documents,
+            clear=True,
+        ):
+            with patch.object(
+                mhwd_ids.supported_chips,
+                "SUPPORTED_CHIPS_PRIMARY_BRANCH",
+                "620",
+            ):
+                with patch.object(
+                    mhwd_ids,
+                    "get_available_mhwd_branches",
+                    return_value=None,
+                ):
+                    branch = mhwd_ids.select_mhwd_branch("1380")
+
+        self.assertEqual(branch, "580")
+
+
 class GenerateMHWDIDsTests(unittest.TestCase):
 
     def test_generate_returns_mhwd_format_and_does_not_write_files(self):
@@ -394,6 +605,17 @@ class MHWDIDsCLITests(unittest.TestCase):
             "The audit did not modify any .ids file.",
             stdout.getvalue(),
         )
+
+    def test_mhwd_branch_resolution_uses_available_branch_selector(self):
+        with patch.object(
+            cli,
+            "select_mhwd_branch",
+            return_value="470",
+        ) as selector:
+            branch = cli._resolve_mhwd_branch("0x1380")
+
+        selector.assert_called_once_with("0x1380")
+        self.assertEqual(branch, "470")
 
     def test_ids_dir_is_not_accepted_for_generation(self):
         with patch(

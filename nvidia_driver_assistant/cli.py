@@ -1,4 +1,3 @@
-
 """Main entry point and argument parsing for nvidia-driver-assistant."""
 
 import os
@@ -33,6 +32,7 @@ from .mhwd_ids import (
     DEFAULT_IDS_DIR,
     check_ids,
     generate_ids,
+    select_mhwd_branch,
 )
 
 
@@ -122,39 +122,13 @@ def _resolve_mhwd_config(legacy_branch, branch_locked):
 
 
 def _resolve_mhwd_branch(device_id):
-    """Return the NVIDIA supportedchips branch for one PCI device ID.
+    """Return the highest-priority compatible branch available to MHWD.
 
-    Returns a numeric legacy branch (for example "390") or "current".
-    Unknown IDs and unavailable data return None.
+    The hardware compatibility and local package availability checks are
+    handled by select_mhwd_branch(). The result is "current" for the
+    primary Production Branch or a numeric legacy branch.
     """
-    key = str(device_id).strip().lower()
-
-    if key.startswith("0x"):
-        key = key[2:]
-
-    if (
-        len(key) != 4
-        or any(char not in "0123456789abcdef" for char in key)
-    ):
-        return None
-
-    try:
-        from .supported_chips import SUPPORTED_CHIPS
-    except ImportError:
-        return None
-
-    if not SUPPORTED_CHIPS:
-        return None
-
-    branch = SUPPORTED_CHIPS.get(key)
-
-    if branch == "current":
-        return branch
-
-    if isinstance(branch, str) and branch.isdigit():
-        return branch
-
-    return None
+    return select_mhwd_branch(device_id)
 
 
 def _format_id_list(device_ids, limit=20):
@@ -314,7 +288,7 @@ def main():
         type=str,
         help=(
             'Specify a kernel module flavor; "open" and "closed" '
-            "are accepted values. Useful for testing"
+            "are accepted values"
         ),
     )
 
@@ -372,7 +346,10 @@ def main():
     parser.add_argument(
         "--mhwd-branch",
         action="store_true",
-        help="Print the supportedchips.html branch for one NVIDIA PCI ID",
+        help=(
+            "Print the highest-priority compatible NVIDIA branch "
+            "available in the local MHWD package store"
+        ),
         default=False,
     )
     parser.add_argument(
