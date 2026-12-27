@@ -1,0 +1,215 @@
+# Maintainer: Gyöngyösi Gábor <gabor at gshoots dot hu>
+# SPDX-FileCopyrightText: Gábor Gyöngyösi <megvadulthangya@gmail.com>
+# SPDX-License-Identifier: MIT
+
+pkgname=nvidia-driver-assistant
+pkgver=0.68.70.10_1.g6269950f6507
+pkgrel=1
+pkgdesc="Detect and install the best NVIDIA driver packages for the system (Manjaro-only fork)"
+arch=('any')
+url="https://github.com/megvadulthangya/nvidia-driver-assistant"
+license=('MIT' 'custom')
+depends=('python' 'python-pyyaml')
+makedepends=('git' 'curl' 'libarchive' 'gzip')
+
+# Pinned source commit.
+_git_commit="6269950f6507485915be5cc69b0c84f6da5d07e9"
+
+# NVIDIA DEB package version.
+_deb_version="0.68.70.10"
+_deb_release="1"
+
+# Primary Production Branch.
+_primary_branch="620"
+
+# NVIDIA supportedchips.html versions.
+# Change these independently when a different document version is required.
+_primary_version="620.85.02"
+_595_version="595.112.13"
+_580_version="580.196.11"
+_470_version="470.256.02"
+_390_version="390.157"
+_340_version="340.108"
+
+# Optional override for distro.yaml:
+# Empty: keep the value from the pinned source.
+# Example: _min_official_branch="580"
+_min_official_branch=""
+
+_nvidia_repo_base="https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2604/x86_64"
+_nvidia_chips_base="https://us.download.nvidia.com/XFree86/Linux-x86_64"
+
+_deb_file="${pkgname}_${_deb_version}-${_deb_release}_all.deb"
+
+source=(
+  "git+https://github.com/megvadulthangya/nvidia-driver-assistant.git#commit=${_git_commit}"
+  "${_nvidia_repo_base}/${_deb_file}"
+  "show-driver"
+)
+
+sha256sums=(
+  'SKIP'
+  '5f7b258e0730ed6eb30b539238623ee7bf7d1f85ef7a0e3556f1c92d9620d5e9'
+  'a0db80df56df5e4a34befb4689d97cdb2322ae09c7bb7a4e1680165da6eae3f7'
+)
+
+prepare() {
+  cd "${srcdir}"
+
+  # Extract the NVIDIA DEB package.
+  mkdir -p debroot
+  bsdtar -xf "${srcdir}/${_deb_file}" -C debroot
+
+  local data_tar
+  data_tar=$(find debroot -maxdepth 1 -type f \
+    \( -name 'data.tar.*' -o -name 'data.tar' \) | head -n1)
+
+  if [[ -z "${data_tar}" ]]; then
+    error "Could not find the data archive in the NVIDIA DEB package"
+    return 1
+  fi
+
+  bsdtar -xf "${data_tar}" -C debroot
+  rm -f "${data_tar}"
+
+  # Apply the optional Manjaro minimum official branch override.
+  if [[ -n "${_min_official_branch}" ]]; then
+    if [[ ! "${_min_official_branch}" =~ ^[0-9]+$ ]]; then
+      error "Invalid _min_official_branch value: ${_min_official_branch}"
+      return 1
+    fi
+
+    sed -i -E \
+      "s/^([[:space:]]*min_official_branch:).*/\\1 ${_min_official_branch}/" \
+      "${srcdir}/${pkgname}/nvidia_driver_assistant/data/distro.yaml"
+  fi
+
+  # Download the selected NVIDIA supportedchips documents.
+  curl -fL --retry 5 --retry-delay 2 \
+    -o supportedchips${_primary_branch}.html \
+    "${_nvidia_chips_base}/${_primary_version}/README/supportedchips.html" || return 1
+
+  curl -fL --retry 5 --retry-delay 2 \
+    -o supportedchips595.html \
+    "${_nvidia_chips_base}/${_595_version}/README/supportedchips.html" || return 1
+
+  curl -fL --retry 5 --retry-delay 2 \
+    -o supportedchips580.html \
+    "${_nvidia_chips_base}/${_580_version}/README/supportedchips.html" || return 1
+
+  curl -fL --retry 5 --retry-delay 2 \
+    -o supportedchips470.html \
+    "${_nvidia_chips_base}/${_470_version}/README/supportedchips.html" || return 1
+
+  curl -fL --retry 5 --retry-delay 2 \
+    -o supportedchips390.html \
+    "${_nvidia_chips_base}/${_390_version}/README/supportedchips.html" || return 1
+
+  curl -fL --retry 5 --retry-delay 2 \
+    -o supportedchips340.html \
+    "${_nvidia_chips_base}/${_340_version}/README/supportedchips.html" || return 1
+
+  # Ensure all downloaded documents are present and non-empty.
+  local chips_file
+
+  for chips_file in \
+    "supportedchips${_primary_branch}.html" \
+    supportedchips595.html \
+    supportedchips580.html \
+    supportedchips470.html \
+    supportedchips390.html \
+    supportedchips340.html
+  do
+    if [[ ! -s "${srcdir}/${chips_file}" ]]; then
+      error "Missing or empty supportedchips document: ${chips_file}"
+      return 1
+    fi
+
+    install -m644 "${srcdir}/${chips_file}" \
+      "${srcdir}/${pkgname}/nvidia_driver_assistant/data/${chips_file}" || return 1
+  done
+}
+
+package() {
+  local site_packages
+  site_packages="$(python -c 'import site; print(site.getsitepackages()[0])')"
+
+  install -d "${pkgdir}/usr/bin"
+  install -d "${pkgdir}/usr/share/${pkgname}"
+  install -d "${pkgdir}/usr/share/doc/${pkgname}"
+  install -d "${pkgdir}/usr/share/licenses/${pkgname}"
+  install -d "${pkgdir}${site_packages}/nvidia_driver_assistant/data"
+
+  # Main executable.
+  install -m755 \
+    "${srcdir}/${pkgname}/nvidia-driver-assistant" \
+    "${pkgdir}/usr/bin/nvidia-driver-assistant"
+
+  # Python package.
+  install -m644 \
+    "${srcdir}/${pkgname}/nvidia_driver_assistant/"*.py \
+    "${pkgdir}${site_packages}/nvidia_driver_assistant/"
+
+  # Distribution configuration.
+  install -m644 \
+    "${srcdir}/${pkgname}/nvidia_driver_assistant/data/"*.yaml \
+    "${pkgdir}${site_packages}/nvidia_driver_assistant/data/"
+
+  # NVIDIA supportedchips documents.
+  local chips_file
+
+  for chips_file in \
+    "supportedchips${_primary_branch}.html" \
+    supportedchips595.html \
+    supportedchips580.html \
+    supportedchips470.html \
+    supportedchips390.html \
+    supportedchips340.html
+  do
+    install -m644 \
+      "${srcdir}/${pkgname}/nvidia_driver_assistant/data/${chips_file}" \
+      "${pkgdir}${site_packages}/nvidia_driver_assistant/data/${chips_file}"
+  done
+
+  # NVIDIA recommended driver helper.
+  install -m755 \
+    "${srcdir}/show-driver" \
+    "${pkgdir}/usr/bin/nvidia-recommended-driver"
+
+  # NVIDIA DEB assets.
+  if [[ -d "${srcdir}/debroot/usr/share/${pkgname}" ]]; then
+    cp -ra \
+      "${srcdir}/debroot/usr/share/${pkgname}/"* \
+      "${pkgdir}/usr/share/${pkgname}/"
+  fi
+
+  # Documentation.
+  install -m644 \
+    "${srcdir}/${pkgname}/README.md" \
+    "${pkgdir}/usr/share/doc/${pkgname}/README.md"
+
+  install -m644 \
+    "${srcdir}/${pkgname}/docs/Configuration.md" \
+    "${pkgdir}/usr/share/doc/${pkgname}/Configuration.md"
+
+  # License files.
+  install -m644 \
+    "${srcdir}/${pkgname}/COPYING" \
+    "${pkgdir}/usr/share/licenses/${pkgname}/COPYING"
+
+  local deb_doc="${srcdir}/debroot/usr/share/doc/${pkgname}"
+
+  if [[ -f "${deb_doc}/copyright" ]]; then
+    install -m644 \
+      "${deb_doc}/copyright" \
+      "${pkgdir}/usr/share/licenses/${pkgname}/copyright"
+  fi
+
+  local eula="${srcdir}/debroot/usr/share/${pkgname}/driver_eula/LICENSE"
+
+  if [[ -f "${eula}" ]]; then
+    install -m644 \
+      "${eula}" \
+      "${pkgdir}/usr/share/licenses/${pkgname}/NVIDIA-EULA"
+  fi
+}
