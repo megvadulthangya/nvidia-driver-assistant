@@ -474,13 +474,18 @@ def main():
 
         try:
             if args.generate_ids is not None:
-                sys.stdout.write(
-                    generate_ids(
+                # Preserve the original call when no manual overrides
+                # are supplied. Existing callers and tests rely on it.
+                if args.add_ids is None and args.remove_ids is None:
+                    generated = generate_ids(args.generate_ids)
+                else:
+                    generated = generate_ids(
                         args.generate_ids,
                         add_ids=args.add_ids,
                         remove_ids=args.remove_ids,
                     )
-                )
+
+                sys.stdout.write(generated)
                 return 0
 
             reports = check_ids(ids_dir=args.ids_dir)
