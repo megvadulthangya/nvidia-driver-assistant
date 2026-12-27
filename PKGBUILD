@@ -35,7 +35,7 @@ sha256sums=(
   'a0db80df56df5e4a34befb4689d97cdb2322ae09c7bb7a4e1680165da6eae3f7'
 )
 
-_nvidia_repo_base='https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64'
+_nvidia_repo_base='https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2604/x86_64'
 _nvidia_chips_base='https://us.download.nvidia.com/XFree86/Linux-x86_64'
 _nvidia_dir_base='https://download.nvidia.com/XFree86/Linux-x86_64'
 
