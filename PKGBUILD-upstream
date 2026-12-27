@@ -22,13 +22,10 @@ _git_commit="6269950f6507485915be5cc69b0c84f6da5d07e9"
 _primary_branch="620"
 
 # NVIDIA supportedchips.html versions.
-# Change these independently when a different document version is required.
 _primary_version="620.85.02"
 _580_version="580.196.11"
 
-# Optional override for distro.yaml:
-# Empty: keep the value from the pinned source.
-# Example: _min_official_branch="580"
+# Required minimum official NVIDIA driver branch.
 _min_official_branch="580"
 
 _nvidia_repo_base="https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2604/x86_64"
@@ -42,70 +39,48 @@ source=(
   "show-driver"
 )
 
-sha256sums=('f3e98855c2adbc272ac1639eda9705f2ca28c59ad2a0210bbad643331012a9f1'
-            '5f7b258e0730ed6eb30b539238623ee7bf7d1f85ef7a0e3556f1c92d9620d5e9'
-            'b89f7145b93d3f5c403dea60162f4d65974e227d98cceb059e252c62c96d434d')
+sha256sums=(
+  'f3e98855c2adbc272ac1639eda9705f2ca28c59ad2a0210bbad643331012a9f1'
+  '5f7b258e0730ed6eb30b539238623ee7bf7d1f85ef7a0e3556f1c92d9620d5e9'
+  'b89f7145b93d3f5c403dea60162f4d65974e227d98cceb059e252c62c96d434d'
+)
 
 prepare() {
   cd "${srcdir}"
 
   # Extract the NVIDIA DEB package.
-  mkdir -p debroot
+  install -d debroot
   bsdtar -xf "${srcdir}/${_deb_file}" -C debroot
+  bsdtar -xf "${srcdir}"/debroot/data.tar.* -C debroot
+  rm -f "${srcdir}"/debroot/data.tar.*
 
-  local data_tar
-  data_tar=$(find debroot -maxdepth 1 -type f \
-    \( -name 'data.tar.*' -o -name 'data.tar' \) | head -n1)
+  # Set the required minimum official NVIDIA driver branch.
+  sed -i -E \
+    "s/^([[:space:]]*min_official_branch:).*/\\1 ${_min_official_branch}/" \
+    "${srcdir}/${pkgname}/nvidia_driver_assistant/data/distro.yaml"
 
-  if [[ -z "${data_tar}" ]]; then
-    error "Could not find the data archive in the NVIDIA DEB package"
-    return 1
-  fi
-
-  bsdtar -xf "${data_tar}" -C debroot
-  rm -f "${data_tar}"
-
-  # Apply the optional Manjaro minimum official branch override.
-  if [[ -n "${_min_official_branch}" ]]; then
-    if [[ ! "${_min_official_branch}" =~ ^[0-9]+$ ]]; then
-      error "Invalid _min_official_branch value: ${_min_official_branch}"
-      return 1
-    fi
-
-    sed -i -E \
-      "s/^([[:space:]]*min_official_branch:).*/\\1 ${_min_official_branch}/" \
-      "${srcdir}/${pkgname}/nvidia_driver_assistant/data/distro.yaml"
-  fi
-
-  # Download the selected NVIDIA supportedchips documents.
+  # Download NVIDIA supportedchips documents.
   curl -fL --retry 5 --retry-delay 2 \
-    -o supportedchips${_primary_branch}.html \
-    "${_nvidia_chips_base}/${_primary_version}/README/supportedchips.html" || return 1
+    -o "${srcdir}/supportedchips${_primary_branch}.html" \
+    "${_nvidia_chips_base}/${_primary_version}/README/supportedchips.html"
 
   curl -fL --retry 5 --retry-delay 2 \
-    -o supportedchips580.html \
-    "${_nvidia_chips_base}/${_580_version}/README/supportedchips.html" || return 1
+    -o "${srcdir}/supportedchips580.html" \
+    "${_nvidia_chips_base}/${_580_version}/README/supportedchips.html"
 
-  # Ensure all downloaded documents are present and non-empty.
-  local chips_file
+  # Install NVIDIA supportedchips documents into the source tree.
+  install -m644 \
+    "${srcdir}/supportedchips${_primary_branch}.html" \
+    "${srcdir}/${pkgname}/nvidia_driver_assistant/data/supportedchips${_primary_branch}.html"
 
-  for chips_file in \
-    "supportedchips${_primary_branch}.html" \
-    supportedchips580.html
-  do
-    if [[ ! -s "${srcdir}/${chips_file}" ]]; then
-      error "Missing or empty supportedchips document: ${chips_file}"
-      return 1
-    fi
-
-    install -m644 "${srcdir}/${chips_file}" \
-      "${srcdir}/${pkgname}/nvidia_driver_assistant/data/${chips_file}" || return 1
-  done
+  install -m644 \
+    "${srcdir}/supportedchips580.html" \
+    "${srcdir}/${pkgname}/nvidia_driver_assistant/data/supportedchips580.html"
 }
 
 package() {
-  local site_packages
-  site_packages="$(python -c 'import site; print(site.getsitepackages()[0])')"
+  # Determine the Python site-packages directory.
+  site_packages="$(python -m sysconfig | sed -n "s/^[[:space:]]*purelib = '\\(.*\\)'/\\1/p")"
 
   install -d "${pkgdir}/usr/bin"
   install -d "${pkgdir}/usr/share/${pkgname}"
@@ -129,16 +104,13 @@ package() {
     "${pkgdir}${site_packages}/nvidia_driver_assistant/data/"
 
   # NVIDIA supportedchips documents.
-  local chips_file
+  install -m644 \
+    "${srcdir}/${pkgname}/nvidia_driver_assistant/data/supportedchips${_primary_branch}.html" \
+    "${pkgdir}${site_packages}/nvidia_driver_assistant/data/"
 
-  for chips_file in \
-    "supportedchips${_primary_branch}.html" \
-    supportedchips580.html
-  do
-    install -m644 \
-      "${srcdir}/${pkgname}/nvidia_driver_assistant/data/${chips_file}" \
-      "${pkgdir}${site_packages}/nvidia_driver_assistant/data/${chips_file}"
-  done
+  install -m644 \
+    "${srcdir}/${pkgname}/nvidia_driver_assistant/data/supportedchips580.html" \
+    "${pkgdir}${site_packages}/nvidia_driver_assistant/data/"
 
   # NVIDIA recommended driver helper.
   install -m755 \
@@ -146,11 +118,9 @@ package() {
     "${pkgdir}/usr/bin/nvidia-recommended-driver"
 
   # NVIDIA DEB assets.
-  if [[ -d "${srcdir}/debroot/usr/share/${pkgname}" ]]; then
-    cp -ra \
-      "${srcdir}/debroot/usr/share/${pkgname}/"* \
-      "${pkgdir}/usr/share/${pkgname}/"
-  fi
+  cp -ra \
+    "${srcdir}/debroot/usr/share/${pkgname}/." \
+    "${pkgdir}/usr/share/${pkgname}/"
 
   # Documentation.
   install -m644 \
@@ -161,24 +131,8 @@ package() {
     "${srcdir}/${pkgname}/docs/Configuration.md" \
     "${pkgdir}/usr/share/doc/${pkgname}/Configuration.md"
 
-  # License files.
+  # License.
   install -m644 \
     "${srcdir}/${pkgname}/COPYING" \
     "${pkgdir}/usr/share/licenses/${pkgname}/COPYING"
-
-  local deb_doc="${srcdir}/debroot/usr/share/doc/${pkgname}"
-
-  if [[ -f "${deb_doc}/copyright" ]]; then
-    install -m644 \
-      "${deb_doc}/copyright" \
-      "${pkgdir}/usr/share/licenses/${pkgname}/copyright"
-  fi
-
-  local eula="${srcdir}/debroot/usr/share/${pkgname}/driver_eula/LICENSE"
-
-  if [[ -f "${eula}" ]]; then
-    install -m644 \
-      "${eula}" \
-      "${pkgdir}/usr/share/licenses/${pkgname}/NVIDIA-EULA"
-  fi
 }
