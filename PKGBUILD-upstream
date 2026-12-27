@@ -1,3 +1,4 @@
+
 # Maintainer: Gyöngyösi Gábor <gabor at gshoots dot hu>
 # SPDX-FileCopyrightText: Gábor Gyöngyösi <megvadulthangya@gmail.com>
 # SPDX-License-Identifier: MIT
@@ -5,6 +6,8 @@
 pkgname=nvidia-driver-assistant
 pkgver=0.68.70.10
 pkgrel=1
+_deb_rel=1
+
 pkgdesc="Detect and install the best NVIDIA driver packages for the system (Manjaro-only fork)"
 arch=('any')
 url="https://github.com/megvadulthangya/nvidia-driver-assistant"
@@ -14,10 +17,6 @@ makedepends=('git' 'curl' 'libarchive' 'gzip')
 
 # Pinned source commit.
 _git_commit="6269950f6507485915be5cc69b0c84f6da5d07e9"
-
-# NVIDIA DEB package version.
-_deb_version="0.68.70.10"
-_deb_release="1"
 
 # Primary Production Branch.
 _primary_branch="620"
@@ -35,7 +34,7 @@ _min_official_branch="580"
 _nvidia_repo_base="https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2604/x86_64"
 _nvidia_chips_base="https://us.download.nvidia.com/XFree86/Linux-x86_64"
 
-_deb_file="${pkgname}_${_deb_version}-${_deb_release}_all.deb"
+_deb_file="${pkgname}_${pkgver}-${_deb_rel}_all.deb"
 
 source=(
   "git+https://github.com/megvadulthangya/nvidia-driver-assistant.git#commit=${_git_commit}"
