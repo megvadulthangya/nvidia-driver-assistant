@@ -23,24 +23,27 @@ The package build extracts `supported-gpus.json` and the NVIDIA EULA from NVIDIA
 
 The JSON remains the primary source for an explicitly populated `legacybranch`. The supportedchips parser can fill a missing legacy-branch value, but it does not silently replace an existing JSON value when the two sources disagree.
 
-### 2.2 The five supportedchips documents
+### 2.2 The six supportedchips documents
 
-The package build downloads and validates five NVIDIA documents:
+The package build downloads and validates six NVIDIA documents:
 
 | Document installed in package data | Used for |
 |---|---|
-| `supportedchips.html` | Latest 6xx New Feature Branch mapping, including legacy section anchors and the latest `Current` device list |
+| `supportedchips620.html` (current primary branch) | Primary Production Branch device-to-branch mapping, including legacy section anchors and the primary `Current` device list |
+| `supportedchips595.html` | Separately tracked 595 device list; validated and exposed to the parser, but not a selectable MHWD package family in this fork |
 | `supportedchips580.html` | Devices in the 580 branch's `Current` table |
 | `supportedchips470.html` | The 470xx branch's own supported-device table |
 | `supportedchips390.html` | The 390xx branch's own supported-device table |
 | `supportedchips340.html` | The 340xx branch's own supported-device table |
+
+The primary branch is configured by `_primary_branch` in the PKGBUILD (currently `620`). The 595 document is tracked independently; the MHWD branch selector deliberately skips 595 because this fork has no corresponding 595 utils package family or MHWD profile.
 
 The parser has two formats to handle:
 
 - The latest and 580 documents use section anchors and `devidXXXX` table-row IDs. The first four hexadecimal digits are the PCI Device ID; any subsystem suffix in the row ID is not written to the MHWD list.
 - The older 470/390/340 documents use ordinary HTML tables with a `Device PCI ID` column. The parser reads the first PCI ID in that column and ignores additional subsystem vendor/device IDs. It stops at the document's own legacy-list boundary so later, older driver lists are not accidentally included.
 
-All five documents are validated during packaging. A missing, empty or unparseable document causes the build-time validation to fail instead of silently producing an incomplete package.
+All six documents are validated during packaging. A missing, empty or unparseable required document causes build-time validation to fail instead of silently producing an incomplete package.
 
 ## 3. Per-device classification and module flavour
 
@@ -118,15 +121,46 @@ The final config must also exist in the MHWD database and match the hardware acc
 
 ### 6.2 `--mhwd-branch --mhwd-device-id`
 
-This is a per-device query. It normalises the supplied PCI Device ID and looks it up in the latest supportedchips mapping. It returns `current` or a numeric legacy branch. It deliberately does not run the global multi-GPU recommendation algorithm.
+This is a per-device query. It normalises the supplied PCI Device ID, finds the NVIDIA driver branches that list that ID as supported, and then selects the highest-priority branch that is selectable by this MHWD integration. It deliberately does not run the global multi-GPU recommendation algorithm.
 
-An unknown or invalid PCI ID returns a failure status. MHWD must not interpret a failed lookup as an arbitrary branch.
+The primary Production Branch is returned to MHWD as `current`; legacy branches are returned as numeric strings. The separately tracked 595 document does not produce a selectable result because there is no corresponding MHWD utils package family in this fork.
 
-## 7. The two alternative MHWD integration modes
+An unknown, invalid or unselectable PCI ID returns no branch and causes the command to fail. MHWD must not interpret a failed lookup as an arbitrary branch.
+
+### 6.3 ISO-aware package availability
+
+In a Manjaro Live ISO, the branch selector also checks the local MHWD package store:
+
+```text
+/run/miso/sfs/mhwdfs/opt/mhwd/pkg/
+````
+
+The selector first determines which NVIDIA branches support the PCI Device ID using the packaged supportedchips data. It then inspects the local package directory and considers a branch available only when the corresponding main NVIDIA utils package archive is present:
+
+| MHWD branch                           | Main package family used as the presence marker |
+| ------------------------------------- | ----------------------------------------------- |
+| Primary Production Branch (`current`) | `nvidia-utils`                                  |
+| `580`                                 | `nvidia-580xx-utils`                            |
+| `470`                                 | `nvidia-470xx-utils`                            |
+| `390`                                 | `nvidia-390xx-utils`                            |
+| `340`                                 | `nvidia-340xx-utils`                            |
+
+The package check accepts the supported Arch package archive formats and requires a versioned package filename. It checks the main utils archive only; it does not inspect every package belonging to the driver family. MHWD remains responsible for resolving and installing the rest of the profile dependencies, including the kernel module.
+
+The selector returns the highest-priority branch that satisfies both conditions:
+
+1. The NVIDIA document lists the device as supported by that branch.
+2. The corresponding main utils package archive is present in the Live ISO package store.
+
+The primary Production Branch is exposed to MHWD as `current`. The 595 document does not add a selectable MHWD branch because there is no matching MHWD utils package family.
+
+If the MISO package directory is absent or cannot be read, the Assistant cannot determine ISO package availability. It therefore preserves repository-mode behaviour by allowing the known MHWD branch families to remain eligible; normal repository resolution is left to MHWD and pacman.
+
+## **7. The two alternative MHWD integration modes**
 
 The MHWD package carries two alternative patches. Only one is selected for a given package build. They change how MHWD chooses the config; they do not change the Assistant's Python recommendation logic.
 
-### 7.1 Authority mode
+### **7.1 Authority mode**
 
 The authority patch calls `nvidia-driver-assistant --mhwd-config` before NVIDIA config selection. It extracts the branch from the returned config name and looks for an available MHWD profile for that branch.
 
@@ -136,7 +170,7 @@ The authority patch calls `nvidia-driver-assistant --mhwd-config` before NVIDIA 
 
 This mode makes the Assistant's whole-system branch decision authoritative for NVIDIA selection. Non-NVIDIA handling remains within MHWD's existing logic.
 
-### 7.2 Corrective mode
+### **7.2 Corrective mode**
 
 The corrective patch preserves MHWD's native priority-based selection as the starting point. It then checks each NVIDIA device using:
 
@@ -148,25 +182,27 @@ The patch compares the returned branch with the branch encoded in the selected M
 
 - If the branches match, the original MHWD selection is retained.
 - If the Assistant cannot determine a branch for that device, the original MHWD selection is retained.
-- If the branches differ, MHWD searches for a config with the supported branch while retaining whether the original selection was a hybrid or non-hybrid profile.
+- If the branches differ, MHWD searches for a config with the selected branch while retaining whether the original selection was a hybrid or non-hybrid profile.
 - If no matching config exists, MHWD skips that device and reports the reason instead of installing the wrong branch.
 
-This mode corrects MHWD's initial choice only when the per-device supportedchips information proves that another branch is required.
+In a Live ISO, the Assistant's branch result already accounts for the local main-utils package archives described in Section 6.3. As a result, a branch whose utils archive is not included in the ISO is not selected merely because the GPU is compatible with it.
 
-### 7.3 Selecting a mode
+If the MISO package directory is absent, the Assistant uses its repository-mode fallback and the selector can return a branch based on hardware compatibility and the known MHWD package families.
+
+### **7.3 Selecting a mode**
 
 The MHWD PKGBUILD selects one patch through `NVIDIA_ASSISTANT_MODE`:
 
 - `authority` selects `0001-mhwd-nvidia-assistant-integration.patch`.
 - `corrective` selects `0002-mhwd-nvidia-assistant-corrective.patch`.
 
-Do not apply both patches to the same MHWD source tree. The exact packaging details and patch application method are covered in [Building.md](Building.md).
+Do not apply both patches to the same MHWD source tree. The exact packaging details and patch application method are covered in [Building.md](https://Building.md?utm_source=chatgpt.com).
 
-## 8. MHWD config database and `.ids` files
+## **8. MHWD config database and&#x20;**`.ids`**&#x20;files**
 
 MHWD config files use `DEVICEIDS` entries that can reference files under:
 
-```text
+```plaintext
 /var/lib/mhwd/ids/pci/
 ```
 
@@ -180,15 +216,28 @@ nvidia-driver-assistant --generate-ids <branch>
 
 It writes a comment header and a sorted, unique list of four-digit PCI Device IDs to standard output. It does not write to the live MHWD database itself. Package build functions redirect the output into the appropriate package staging directory.
 
+The generated list can be adjusted with `--add-ids` and `--remove-ids`. Both options may be used in the same invocation:
+
+```shell
+nvidia-driver-assistant --generate-ids 580 \
+  --add-ids 1abc 2def \
+  --remove-ids 1380 0fef \
+  > nvidia-580xx.ids
+```
+
+Each option accepts space-separated or comma-separated four-digit hexadecimal PCI Device IDs, with an optional `0x` prefix. The Assistant applies additions first and removals second, then sorts and de-duplicates the result. If an ID appears in both lists, removal takes precedence. Both modifiers require `--generate-ids`.
+
+These are explicit list overrides, not NVIDIA support claims. An added ID may not appear in NVIDIA's vendor document. The `.ids` generator still writes only to stdout; the shell redirect or package function chooses the output file.
+
 To audit installed files without changing them:
 
 ```shell
 sudo nvidia-driver-assistant --check-ids
 ```
 
-The audit checks missing, undocumented, duplicate and malformed IDs against the corresponding NVIDIA supportedchips document. See [Building.md](Building.md) for examples.
+The audit checks missing, undocumented, duplicate and malformed IDs against the corresponding NVIDIA supportedchips document. See [Building.md](https://Building.md?utm_source=chatgpt.com) for examples.
 
-## 9. Kernel-module package selection
+## **9. Kernel-module package selection**
 
 The MHWD config database can use `nvidia-recommended-driver` (the `show-driver` compatibility wrapper) to invoke `nvidia-driver-assistant --mhwd`. This wrapper is retained for compatibility and is marked deprecated in the source script; new `MHWDCONFIG` code can call `nvidia-driver-assistant --mhwd` directly. The resulting `open` or `closed` value selects the matching kernel-module package in the config's `DEPKMOD` logic.
 
@@ -199,11 +248,13 @@ This is separate from selecting the MHWD config name. In short:
 
 The Assistant reports the decision; the MHWD script and pacman perform the installation.
 
-## 10. Boundaries and limitations
+## **10. Boundaries and limitations**
 
 - The two MHWD modes are alternatives and have different decision scopes: whole-system authority versus per-device correction.
 - Both modes require the Assistant executable, the relevant MHWD configs and their `.ids` data to be installed.
+- The corrective mode's ISO-aware availability check uses the main NVIDIA utils archive as a marker; it does not prove that every dependency or the matching MHWD config is present.
 - A branch can be correctly identified by the Assistant but still be unavailable if the MHWD database does not contain a matching profile.
 - The corrective mode retains MHWD's native selection when a per-device lookup fails; this is deliberate fallback behaviour, not proof that the priority choice is correct.
 - The authority mode does not silently fall back to NVIDIA priority selection when its branch cannot be resolved or matched.
+- Manual `--add-ids` and `--remove-ids` overrides change MHWD's generated matching lists; they do not prove that the NVIDIA driver supports the added hardware.
 - Mixed-GPU behaviour must be validated against the actual hardware and the exact set of installed MHWD hybrid profiles.
