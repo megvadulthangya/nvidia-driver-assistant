@@ -1,3 +1,4 @@
+
 name: Compatibility Validation
 # SPDX-FileCopyrightText: Gábor Gyöngyösi <megvadulthangya@gmail.com>
 # SPDX-License-Identifier: MIT
@@ -31,17 +32,50 @@ jobs:
           NVIDIA_CHIPS_BASE="https://us.download.nvidia.com/XFree86/Linux-x86_64"
           DATA_DIR="nvidia_driver_assistant/data"
 
-          echo "==> Reading the primary NVIDIA branch from PKGBUILD..."
-          PRIMARY_BRANCH="$(sed -nE 's/^[[:space:]]*_primary_branch="([0-9]{3})".*/\1/p' PKGBUILD)"
+          echo "==> Reading the primary NVIDIA branch override from PKGBUILD..."
 
-          if [[ ! "${PRIMARY_BRANCH}" =~ ^[0-9]{3}$ ]]; then
-            echo "ERROR: Could not read a valid _primary_branch from PKGBUILD" >&2
-            exit 1
+          PRIMARY_BRANCH_OVERRIDE="$(sed -nE \
+            's/^[[:space:]]*_primary_branch_override="([^"]*)".*/\1/p' \
+            PKGBUILD | head -n1)"
+
+          if [[ -n "${PRIMARY_BRANCH_OVERRIDE}" ]]; then
+            if [[ ! "${PRIMARY_BRANCH_OVERRIDE}" =~ ^[0-9]{3}$ ]]; then
+              echo "ERROR: Invalid _primary_branch_override: ${PRIMARY_BRANCH_OVERRIDE}" >&2
+              exit 1
+            fi
+
+            if (( 10#${PRIMARY_BRANCH_OVERRIDE} < 600 )); then
+              echo "ERROR: The primary Production Branch must be 600 or newer: ${PRIMARY_BRANCH_OVERRIDE}" >&2
+              exit 1
+            fi
+
+            PRIMARY_BRANCH="${PRIMARY_BRANCH_OVERRIDE}"
+            echo "==> Using pinned NVIDIA Production Branch: ${PRIMARY_BRANCH}"
+          else
+            echo "==> No primary branch override configured; discovering latest Production Branch..."
+
+            echo "==> Fetching NVIDIA driver directory index..."
+            INDEX_HTML="$(curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 10 "${NVIDIA_INDEX_URL}")"
+
+            PRIMARY_BRANCH="$(
+              printf '%s\n' "${INDEX_HTML}" \
+                | grep -oE '[6-9][0-9]{2}\.[0-9]+(\.[0-9]+)?' \
+                | cut -d. -f1 \
+                | sort -Vu \
+                | tail -n1
+            )"
+
+            if [[ ! "${PRIMARY_BRANCH}" =~ ^[6-9][0-9]{2}$ ]]; then
+              echo "ERROR: Could not determine the latest NVIDIA Production Branch" >&2
+              exit 1
+            fi
+
+            echo "==> Automatically selected NVIDIA Production Branch: ${PRIMARY_BRANCH}"
           fi
 
-          if (( 10#${PRIMARY_BRANCH} < 600 )); then
-            echo "ERROR: The primary Production Branch must be 600 or newer: ${PRIMARY_BRANCH}" >&2
-            exit 1
+          if [[ -z "${INDEX_HTML:-}" ]]; then
+            echo "==> Fetching NVIDIA driver directory index..."
+            INDEX_HTML="$(curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 10 "${NVIDIA_INDEX_URL}")"
           fi
 
           latest_nvidia_version() {
@@ -92,9 +126,6 @@ jobs:
               return 1
             fi
           }
-
-          echo "==> Fetching NVIDIA driver directory index..."
-          INDEX_HTML="$(curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 10 "${NVIDIA_INDEX_URL}")"
 
           VERSION_PRIMARY="$(latest_nvidia_version "${PRIMARY_BRANCH}")"
           VERSION_595="$(latest_nvidia_version 595)"
