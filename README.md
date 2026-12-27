@@ -73,7 +73,7 @@ cd nvidia-driver-assistant
 makepkg -si
 ```
 
-`makepkg` downloads the upstream JSON/EULA payload and six NVIDIA supportedchips documents, validates them with the fork's parser, and packages them with the Python code. The primary Production Branch document is currently configured as 620; the 595 document is tracked separately and does not have a selectable MHWD utils package family. See [docs/Building.md](https://docs/Building.md?utm_source=chatgpt.com) for the complete process and the related MHWD packages.
+`makepkg` downloads the upstream JSON/EULA payload and six NVIDIA supportedchips documents, validates them with the fork's parser, and packages them with the Python code. The primary Production Branch document is currently configured as 620; the 595 document is tracked separately and does not have a selectable MHWD utils package family. See [docs/Building.md](docs/Building.md?utm_source=chatgpt.com) for the complete process and the related MHWD packages.
 
 ## **Command-line interface**
 
@@ -199,7 +199,7 @@ The latest supportedchips document fills in a legacy branch only when the JSON d
 
 For mixed systems, the tool checks whether a 580 legacy GPU can share the 580 driver with every other detected GPU. If all devices are present in the 580 `Current` list, branch 580 can be used with the closed module. Otherwise the recommendation prioritises the latest 6xx driver for the newer GPU and marks the incompatible legacy device for the existing unsupported-device handling. Legacy branches below the configured minimum are also subject to the Manjaro distribution policy in `distro.yaml`.
 
-See [docs/Architecture.md](https://docs/Architecture.md?utm_source=chatgpt.com), [docs/Configuration.md](https://docs/Configuration.md?utm_source=chatgpt.com) and [docs/Defense.md](https://docs/Defense.md?utm_source=chatgpt.com) for the exact decision paths and configuration fields.
+See [docs/Architecture.md](docs/Architecture.md?utm_source=chatgpt.com), [docs/Configuration.md](docs/Configuration.md?utm_source=chatgpt.com) and [docs/Defense.md](docs/Defense.md?utm_source=chatgpt.com) for the exact decision paths and configuration fields.
 
 ## **MHWD integration**
 
@@ -208,7 +208,7 @@ The fork supports two alternative patches for MHWD. Select one mode when buildin
 - `authority` — the Assistant supplies the overall NVIDIA config branch through `--mhwd-config`. MHWD selects a matching available config and does not silently fall back to NVIDIA priority selection when the Assistant's result is invalid or unavailable.
 - `corrective` — MHWD makes its normal priority-based selection first. The Assistant then checks the individual NVIDIA PCI Device ID through `--mhwd-branch --mhwd-device-id`. In a Live ISO, the Assistant also checks which NVIDIA utils package archives are present under `/run/miso/sfs/mhwdfs/opt/mhwd/pkg/`; it returns the highest-priority branch that is both compatible with the GPU and represented by an available package family. MHWD corrects the selected profile if its branch differs and a matching profile exists.
 
-The modes are alternatives, not two patches to apply together. They are implemented in the MHWD packaging, not by changing the Assistant's decision engine. Detailed behaviour and limitations are described in [docs/Architecture.md](https://docs/Architecture.md?utm_source=chatgpt.com).
+The modes are alternatives, not two patches to apply together. They are implemented in the MHWD packaging, not by changing the Assistant's decision engine. Detailed behaviour and limitations are described in [docs/Architecture.md](docs/Architecture.md?utm_source=chatgpt.com).
 
 ## **Related 340xx and 390xx legacy-driver maintenance**
 
@@ -216,7 +216,7 @@ This branch documents the maintainer's related 340xx and 390xx driver work becau
 
 The 340xx and 390xx package work is based on the corresponding Debian NVIDIA packaging/patch branches (`340xx/main` and `390xx/main`) and includes maintainer-provided follow-up work for Manjaro packaging, newer kernel compatibility and related fixes. These are the maintainer's own downstream package and patch-maintenance efforts; they are **not official Manjaro-maintained patches or packages**.
 
-The NVIDIA Driver Assistant is a separate component. It classifies the hardware, recommends the available branch and can generate MHWD ID lists; it does not compile or maintain the 340xx/390xx kernel modules. See [docs/Building.md](https://docs/Building.md?utm_source=chatgpt.com) for the relationship between the components.
+The NVIDIA Driver Assistant is a separate component. It classifies the hardware, recommends the available branch and can generate MHWD ID lists; it does not compile or maintain the 340xx/390xx kernel modules. See [docs/Building.md](docs/Building.md?utm_source=chatgpt.com) for the relationship between the components.
 
 ## **Testing and limitations**
 
@@ -236,10 +236,10 @@ The `.ids` audit is read-only. A difference between an installed ID list and NVI
 
 ## **Documentation**
 
-- [Architecture](https://docs/Architecture.md?utm_source=chatgpt.com) — recommendation flow, MHWD patches and installation chain.
-- [Building](https://docs/Building.md?utm_source=chatgpt.com) — package builds, NVIDIA source documents, `.ids` generation, MHWD patch modes and legacy driver package work.
-- [Configuration](https://docs/Configuration.md?utm_source=chatgpt.com) — YAML policy files and NVIDIA supportedchips data.
-- [Defense](https://docs/Defense.md?utm_source=chatgpt.com) — safeguards, trust boundaries and known limitations of the data sources.
+- [Architecture](docs/Architecture.md?utm_source=chatgpt.com) — recommendation flow, MHWD patches and installation chain.
+- [Building](docs/Building.md?utm_source=chatgpt.com) — package builds, NVIDIA source documents, `.ids` generation, MHWD patch modes and legacy driver package work.
+- [Configuration](docs/Configuration.md?utm_source=chatgpt.com) — YAML policy files and NVIDIA supportedchips data.
+- [Defense](docs/Defense.md?utm_source=chatgpt.com) — safeguards, trust boundaries and known limitations of the data sources.
 
 ## **Acknowledgements**
 
