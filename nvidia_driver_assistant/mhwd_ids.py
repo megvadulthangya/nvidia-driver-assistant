@@ -257,7 +257,7 @@ def _get_document_ids(branch):
 
 
 def _normalize_manual_ids(device_ids, option_name):
-    """Parse comma-separated PCI Device IDs into normalized four-digit IDs."""
+    """Parse space-separated or comma-separated PCI IDs."""
     if device_ids is None or device_ids == []:
         return set()
 
@@ -266,11 +266,29 @@ def _normalize_manual_ids(device_ids, option_name):
     else:
         values = list(device_ids)
 
-    # argparse may split a command such as "1380, 0fc6, 1abc" into
-    # several arguments. Joining before splitting also accepts a single
-    # quoted comma-separated argument.
-    raw_value = " ".join(str(value) for value in values)
-    tokens = raw_value.split(",")
+    # argparse collects space-separated values as separate arguments.
+    # Each argument may also contain comma-separated or whitespace-separated
+    # IDs. A trailing comma is accepted when another argument follows.
+    tokens = []
+
+    for index, raw_value in enumerate(values):
+        parts = str(raw_value).split(",")
+
+        # A comma at the end of one argument separates it from the next
+        # argument; a trailing comma at the end of the complete list is
+        # still rejected as an empty ID.
+        if (
+            index < len(values) - 1
+            and parts[-1].strip() == ""
+        ):
+            parts.pop()
+
+        for part in parts:
+            split_values = part.split()
+            if split_values:
+                tokens.extend(split_values)
+            else:
+                tokens.append(part)
 
     normalized = set()
 
@@ -297,16 +315,12 @@ def generate_ids(branch, add_ids=None, remove_ids=None):
     the package staging directory. This keeps package generation separate
     from the live system's /var/lib/mhwd database.
 
-    add_ids and remove_ids accept comma-separated PCI Device IDs, with or
-    without the optional 0x prefix. The two operations are mutually
-    exclusive. Additions and removals are applied to the generated NVIDIA
-    document list before the final sorted output is returned.
+    add_ids and remove_ids accept space-separated or comma-separated
+    PCI Device IDs, with or without the optional 0x prefix. Both options
+    may be used in the same invocation. Additions are applied first and
+    removals second, so removal takes precedence if an ID appears in both
+    lists.
     """
-    if add_ids is not None and remove_ids is not None:
-        raise ValueError(
-            "--add-ids and --remove-ids cannot be used together"
-        )
-
     branch = normalize_branch(branch)
     manual_add_ids = _normalize_manual_ids(add_ids, "--add-ids")
     manual_remove_ids = _normalize_manual_ids(remove_ids, "--remove-ids")

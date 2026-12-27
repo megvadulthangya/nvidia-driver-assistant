@@ -377,25 +377,24 @@ def main():
         default=False,
     )
 
-    # These are modifiers for --generate-ids, not standalone ID modes.
-    manual_ids_group = parser.add_mutually_exclusive_group()
-
-    manual_ids_group.add_argument(
+    # These are independent modifiers for --generate-ids. Both may be
+    # supplied in one invocation; additions are applied before removals.
+    parser.add_argument(
         "--add-ids",
         nargs="+",
         metavar="DEVICE_ID",
         help=(
-            "Add comma-separated PCI Device IDs to the generated .ids list "
-            "(requires --generate-ids)"
+            "Add space-separated or comma-separated PCI Device IDs to the "
+            "generated .ids list (requires --generate-ids)"
         ),
     )
-    manual_ids_group.add_argument(
+    parser.add_argument(
         "--remove-ids",
         nargs="+",
         metavar="DEVICE_ID",
         help=(
-            "Remove comma-separated PCI Device IDs from the generated .ids "
-            "list (requires --generate-ids)"
+            "Remove space-separated or comma-separated PCI Device IDs from "
+            "the generated .ids list (requires --generate-ids)"
         ),
     )
 
