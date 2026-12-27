@@ -256,15 +256,65 @@ def _get_document_ids(branch):
     return normalized
 
 
-def generate_ids(branch):
-    """Return one MHWD .ids file as text; never writes to the filesystem.
+def _normalize_manual_ids(device_ids, option_name):
+    """Parse comma-separated PCI Device IDs into normalized four-digit IDs."""
+    if device_ids is None or device_ids == []:
+        return set()
+
+    if isinstance(device_ids, str):
+        values = [device_ids]
+    else:
+        values = list(device_ids)
+
+    # argparse may split a command such as "1380, 0fc6, 1abc" into
+    # several arguments. Joining before splitting also accepts a single
+    # quoted comma-separated argument.
+    raw_value = " ".join(str(value) for value in values)
+    tokens = raw_value.split(",")
+
+    normalized = set()
+
+    for token in tokens:
+        value = token.strip()
+        match = ID_TOKEN_RE.fullmatch(value)
+
+        if not match:
+            raise ValueError(
+                "Invalid PCI Device ID %r for %s. Expected a four-digit "
+                "hexadecimal ID, optionally prefixed with 0x."
+                % (value, option_name)
+            )
+
+        normalized.add(match.group(1).lower())
+
+    return normalized
+
+
+def generate_ids(branch, add_ids=None, remove_ids=None):
+    """Return one adjusted MHWD .ids file as text; never writes to disk.
 
     The caller, normally the NVIDIA utils PKGBUILD, redirects stdout into
     the package staging directory. This keeps package generation separate
     from the live system's /var/lib/mhwd database.
+
+    add_ids and remove_ids accept comma-separated PCI Device IDs, with or
+    without the optional 0x prefix. The two operations are mutually
+    exclusive. Additions and removals are applied to the generated NVIDIA
+    document list before the final sorted output is returned.
     """
+    if add_ids is not None and remove_ids is not None:
+        raise ValueError(
+            "--add-ids and --remove-ids cannot be used together"
+        )
+
     branch = normalize_branch(branch)
-    device_ids = sorted(_get_document_ids(branch))
+    manual_add_ids = _normalize_manual_ids(add_ids, "--add-ids")
+    manual_remove_ids = _normalize_manual_ids(remove_ids, "--remove-ids")
+
+    device_ids = _get_document_ids(branch)
+    device_ids.update(manual_add_ids)
+    device_ids.difference_update(manual_remove_ids)
+    device_ids = sorted(device_ids)
 
     return (
         IDS_HEADER

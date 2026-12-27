@@ -377,6 +377,28 @@ def main():
         default=False,
     )
 
+    # These are modifiers for --generate-ids, not standalone ID modes.
+    manual_ids_group = parser.add_mutually_exclusive_group()
+
+    manual_ids_group.add_argument(
+        "--add-ids",
+        nargs="+",
+        metavar="DEVICE_ID",
+        help=(
+            "Add comma-separated PCI Device IDs to the generated .ids list "
+            "(requires --generate-ids)"
+        ),
+    )
+    manual_ids_group.add_argument(
+        "--remove-ids",
+        nargs="+",
+        metavar="DEVICE_ID",
+        help=(
+            "Remove comma-separated PCI Device IDs from the generated .ids "
+            "list (requires --generate-ids)"
+        ),
+    )
+
     parser.add_argument(
         "--ids-dir",
         metavar="DIR",
@@ -400,6 +422,15 @@ def main():
     )
 
     args = parser.parse_args()
+
+    # Manual ID adjustments are available only while generating a list.
+    if (
+        (args.add_ids is not None or args.remove_ids is not None)
+        and args.generate_ids is None
+    ):
+        parser.error(
+            "--add-ids and --remove-ids can only be used with --generate-ids."
+        )
 
     # ID generation and checking are standalone operations.
     # Generation writes only to stdout; the caller decides where the
@@ -443,7 +474,13 @@ def main():
 
         try:
             if args.generate_ids is not None:
-                sys.stdout.write(generate_ids(args.generate_ids))
+                sys.stdout.write(
+                    generate_ids(
+                        args.generate_ids,
+                        add_ids=args.add_ids,
+                        remove_ids=args.remove_ids,
+                    )
+                )
                 return 0
 
             reports = check_ids(ids_dir=args.ids_dir)
