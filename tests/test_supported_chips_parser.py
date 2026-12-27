@@ -1,4 +1,7 @@
 import pathlib
+
+# SPDX-FileCopyrightText: Gábor Gyöngyösi <megvadulthangya@gmail.com>
+# SPDX-License-Identifier: MIT
 import tempfile
 import unittest
 from unittest.mock import patch

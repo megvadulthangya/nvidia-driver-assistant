@@ -1,4 +1,6 @@
 # Minimum legacy driver branch supported by the configured distributions.
+# SPDX-FileCopyrightText: Gábor Gyöngyösi <megvadulthangya@gmail.com>
+# SPDX-License-Identifier: MIT
 #
 # Legacy branches below this value are handled through the distribution's
 # fallback policy. The 580 branch remains supported.

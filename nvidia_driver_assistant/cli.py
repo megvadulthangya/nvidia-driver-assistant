@@ -1,5 +1,9 @@
 """Main entry point and argument parsing for nvidia-driver-assistant."""
 
+# SPDX-FileCopyrightText: Copyright (c) 2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-FileCopyrightText: Gábor Gyöngyösi <megvadulthangya@gmail.com>
+# SPDX-License-Identifier: MIT
+
 import os
 import sys
 import json

@@ -1,4 +1,6 @@
 # Installation instructions and branch-specific installation instructions
+# SPDX-FileCopyrightText: Gábor Gyöngyösi <megvadulthangya@gmail.com>
+# SPDX-License-Identifier: MIT
 #
 # This fork is Manjaro-only.  Placeholders:
 #   BRANCH  – replaced with the effective branch number + suffix

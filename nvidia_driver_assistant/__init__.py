@@ -1,5 +1,8 @@
 """nvidia-driver-assistant – modular package."""
 
+# SPDX-FileCopyrightText: Gábor Gyöngyösi <megvadulthangya@gmail.com>
+# SPDX-License-Identifier: MIT
+
 from .config import (
     DISTRO_REGISTRY,
     MANJARO_MIN_OFFICIAL_LEGACY_BRANCH,

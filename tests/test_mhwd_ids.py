@@ -1,4 +1,7 @@
 import contextlib
+
+# SPDX-FileCopyrightText: Gábor Gyöngyösi <megvadulthangya@gmail.com>
+# SPDX-License-Identifier: MIT
 import io
 import os
 import pathlib

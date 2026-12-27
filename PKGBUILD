@@ -1,4 +1,6 @@
 # Maintainer: Gyöngyösi Gábor <gabor at gshoots dot hu>
+# SPDX-FileCopyrightText: Gábor Gyöngyösi <megvadulthangya@gmail.com>
+# SPDX-License-Identifier: MIT
 
 pkgname=nvidia-driver-assistant
 pkgver=0.68.70.06_1.gf76a6957b8

@@ -1,5 +1,8 @@
 """Generate and audit Manjaro MHWD NVIDIA PCI ID lists."""
 
+# SPDX-FileCopyrightText: Gábor Gyöngyösi <megvadulthangya@gmail.com>
+# SPDX-License-Identifier: MIT
+
 from collections import Counter
 import os
 import re

@@ -1,5 +1,8 @@
 """Tests for manual MHWD .ids generation overrides."""
 
+# SPDX-FileCopyrightText: Gábor Gyöngyösi <megvadulthangya@gmail.com>
+# SPDX-License-Identifier: MIT
+
 import contextlib
 import io
 import unittest

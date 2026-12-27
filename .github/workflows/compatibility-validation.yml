@@ -1,4 +1,6 @@
 name: Compatibility Validation
+# SPDX-FileCopyrightText: Gábor Gyöngyösi <megvadulthangya@gmail.com>
+# SPDX-License-Identifier: MIT
 
 on:
   push:

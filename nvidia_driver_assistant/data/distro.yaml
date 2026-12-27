@@ -1,4 +1,6 @@
 # Distribution Registry
+# SPDX-FileCopyrightText: Gábor Gyöngyösi <megvadulthangya@gmail.com>
+# SPDX-License-Identifier: MIT
 #
 # Central registry of distribution-specific properties for legacy branch
 # handling.  Distro maintainers should update entries here when repo

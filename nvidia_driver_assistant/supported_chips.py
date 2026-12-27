@@ -10,6 +10,9 @@ legacy-driver lists after their own supported products.
 All documents are stored as supportedchips<BRANCH>.html files.
 """
 
+# SPDX-FileCopyrightText: Gábor Gyöngyösi <megvadulthangya@gmail.com>
+# SPDX-License-Identifier: MIT
+
 import logging
 import os
 import re
