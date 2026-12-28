@@ -26,6 +26,9 @@ _primary_branch="620"
 # NVIDIA supportedchips.html versions.
 _primary_version="620.85.02"
 _580_version="580.196.11"
+_470_version="470.256.02"
+_390_version="390.157"
+_340_version="340.108"
 
 # Required minimum official NVIDIA driver branch.
 _min_official_branch="580"
@@ -73,6 +76,18 @@ prepare() {
     -o "${srcdir}/supportedchips580.html" \
     "${_nvidia_chips_base}/${_580_version}/README/supportedchips.html"
 
+  curl -fL --retry 5 --retry-delay 2 \
+    -o "${srcdir}/supportedchips470.html" \
+    "${_nvidia_chips_base}/${_470_version}/README/supportedchips.html"
+
+  curl -fL --retry 5 --retry-delay 2 \
+    -o "${srcdir}/supportedchips390.html" \
+    "${_nvidia_chips_base}/${_390_version}/README/supportedchips.html"
+
+  curl -fL --retry 5 --retry-delay 2 \
+    -o "${srcdir}/supportedchips340.html" \
+    "${_nvidia_chips_base}/${_340_version}/README/supportedchips.html"
+
   # Install NVIDIA supportedchips documents into the source tree.
   install -m644 \
     "${srcdir}/supportedchips${_primary_branch}.html" \
@@ -81,6 +96,18 @@ prepare() {
   install -m644 \
     "${srcdir}/supportedchips580.html" \
     "${srcdir}/${pkgname}/nvidia_driver_assistant/data/supportedchips580.html"
+
+  install -m644 \
+    "${srcdir}/supportedchips470.html" \
+    "${srcdir}/${pkgname}/nvidia_driver_assistant/data/supportedchips470.html"
+
+  install -m644 \
+    "${srcdir}/supportedchips390.html" \
+    "${srcdir}/${pkgname}/nvidia_driver_assistant/data/supportedchips390.html"
+
+  install -m644 \
+    "${srcdir}/supportedchips340.html" \
+    "${srcdir}/${pkgname}/nvidia_driver_assistant/data/supportedchips340.html"
 }
 
 package() {
@@ -115,6 +142,18 @@ package() {
 
   install -m644 \
     "${srcdir}/${pkgname}/nvidia_driver_assistant/data/supportedchips580.html" \
+    "${pkgdir}${site_packages}/nvidia_driver_assistant/data/"
+
+  install -m644 \
+    "${srcdir}/${pkgname}/nvidia_driver_assistant/data/supportedchips470.html" \
+    "${pkgdir}${site_packages}/nvidia_driver_assistant/data/"
+
+  install -m644 \
+    "${srcdir}/${pkgname}/nvidia_driver_assistant/data/supportedchips390.html" \
+    "${pkgdir}${site_packages}/nvidia_driver_assistant/data/"
+
+  install -m644 \
+    "${srcdir}/${pkgname}/nvidia_driver_assistant/data/supportedchips340.html" \
     "${pkgdir}${site_packages}/nvidia_driver_assistant/data/"
 
   # NVIDIA recommended driver helper.
