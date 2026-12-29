@@ -225,6 +225,10 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           PYTHONPATH=. python3 moretests/run --suite test_nvidia_driver_assistant.py
 
+      - name: Run Manjaro Nouveau fallback tests
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          PYTHONPATH=. python3 moretests/run --suite test_manjaro_nouveau_fallback.py
       ###################################################################
       #  COMPATIBILITY MATRIX (INFORMATIONAL ONLY – CANNOT FAIL)
       #
