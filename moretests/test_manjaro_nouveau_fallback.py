@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Gábor Gyöngyösi <megvadulthangya@gmail.com>
 # SPDX-License-Identifier: MIT
 
-"""Tests for the Manjaro Nouveau fallback and MISO detection."""
+"""Tests for the Manjaro Nouveau fallback and MISO package detection."""
 
 import io
 import os
@@ -20,6 +20,15 @@ from nvidia_driver_assistant.mhwd_ids import get_available_mhwd_branches
 
 class ManjaroNouveauFallbackTests(unittest.TestCase):
 
+    def _create_package(self, directory, filename):
+        """Create an empty package archive placeholder."""
+        path = os.path.join(directory, filename)
+
+        with open(path, "wb"):
+            pass
+
+        return path
+
     def test_miso_package_directory_detection(self):
         """An existing MISO package directory is detected as available."""
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -32,6 +41,69 @@ class ManjaroNouveauFallbackTests(unittest.TestCase):
 
             self.assertIsNone(
                 get_available_mhwd_branches(missing_dir)
+            )
+
+    def test_detects_all_nvidia_utils_package_families(self):
+        """All five supported NVIDIA utils package families are detected."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            packages = (
+                "nvidia-utils-620.85.02-1-x86_64.pkg.tar.zst",
+                "nvidia-580xx-utils-580.196.11-1-x86_64.pkg.tar.xz",
+                "nvidia-470xx-utils-470.256.02-1-x86_64.pkg.tar.gz",
+                "nvidia-390xx-utils-390.157-1-x86_64.pkg.tar.zst",
+                "nvidia-340xx-utils-340.108-1-x86_64.pkg.tar.xz",
+            )
+
+            for filename in packages:
+                self._create_package(temp_dir, filename)
+
+            self.assertEqual(
+                get_available_mhwd_branches(temp_dir),
+                {
+                    "latest",
+                    "580",
+                    "470",
+                    "390",
+                    "340",
+                },
+            )
+
+    def test_latest_package_version_is_not_hardcoded(self):
+        """A future primary branch package version is detected as latest."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            self._create_package(
+                temp_dir,
+                "nvidia-utils-710.12.01-1-x86_64.pkg.tar.zst",
+            )
+
+            self.assertEqual(
+                get_available_mhwd_branches(temp_dir),
+                {"latest"},
+            )
+
+    def test_ignores_non_driver_packages_and_invalid_archives(self):
+        """Unrelated packages, invalid names and directories are ignored."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            irrelevant_packages = (
+                "lib32-nvidia-580xx-utils-580.196.11-1-x86_64.pkg.tar.zst",
+                "nvidia-580xx-settings-580.196.11-1-x86_64.pkg.tar.zst",
+                "nvidia-580xx-dkms-580.196.11-1-x86_64.pkg.tar.zst",
+                "nvidia-580xx-utils-debug-580.196.11-1-x86_64.pkg.tar.zst",
+                "nvidia-utils-debug-710.12.01-1-x86_64.pkg.tar.zst",
+                "nvidia-580xx-utils-580.196.11-1-x86_64.pkg.tar.zst.sig",
+            )
+
+            for filename in irrelevant_packages:
+                self._create_package(temp_dir, filename)
+
+            directory_name = (
+                "nvidia-580xx-utils-580.196.11-1-x86_64.pkg.tar.zst"
+            )
+            os.mkdir(os.path.join(temp_dir, directory_name))
+
+            self.assertEqual(
+                get_available_mhwd_branches(temp_dir),
+                set(),
             )
 
     def _run_cli(self, live_environment):
