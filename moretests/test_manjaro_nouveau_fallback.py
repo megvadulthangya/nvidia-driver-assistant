@@ -29,6 +29,14 @@ class ManjaroNouveauFallbackTests(unittest.TestCase):
 
         return path
 
+    def _show_cli_output(self, title, output):
+        """Display the actual user-facing CLI output in the test log."""
+        print("\n" + "=" * 72, file=sys.stderr)
+        print(title, file=sys.stderr)
+        print("-" * 72, file=sys.stderr)
+        print(output.rstrip(), file=sys.stderr)
+        print("=" * 72 + "\n", file=sys.stderr, flush=True)
+
     def test_miso_package_directory_detection(self):
         """An existing MISO package directory is detected as available."""
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -191,6 +199,11 @@ class ManjaroNouveauFallbackTests(unittest.TestCase):
         )
         self.assertNotIn("AUR", output)
 
+        self._show_cli_output(
+            "MISO LIVE ENVIRONMENT - USER-FACING OUTPUT",
+            output,
+        )
+
     def test_installed_system_uses_mhwd_instructions(self):
         """Installed systems receive the MHWD Nouveau installation command."""
         output = self._run_cli(live_environment=False)
@@ -205,6 +218,11 @@ class ManjaroNouveauFallbackTests(unittest.TestCase):
             output,
         )
         self.assertNotIn("AUR", output)
+
+        self._show_cli_output(
+            "INSTALLED MANJARO SYSTEM - USER-FACING OUTPUT",
+            output,
+        )
 
 
 if __name__ == "__main__":
