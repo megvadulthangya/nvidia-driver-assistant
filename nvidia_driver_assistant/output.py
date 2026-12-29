@@ -144,6 +144,44 @@ def print_fallback_instructions(distro_id, branches):
         print("\nYou may need to install these driver branches manually.")
 
 
+def print_nouveau_fallback_instructions(
+    devices,
+    live_environment=False,
+):
+    """Print Manjaro's Nouveau guidance for unsupported NVIDIA drivers."""
+    for dev in devices:
+        branch = dev.original_legacy_branch or "unknown"
+
+        print(
+            "\n%s (PCI ID: %s) requires the proprietary NVIDIA %s driver, "
+            "which is no longer supported by Manjaro."
+            % (
+                dev.name,
+                dev.id,
+                branch,
+            )
+        )
+
+    print("\nYou can use the open-source Nouveau driver instead:")
+
+    if live_environment:
+        print(
+            '  Live USB: Reboot and select "Boot with open source drivers" '
+            "from the boot menu."
+        )
+    else:
+        print(
+            "  Installed system: Install the open-source graphics driver "
+            "using MHWD:"
+        )
+        print("    sudo mhwd -i pci video-linux")
+
+    print(
+        "\nPlease note that Nouveau may offer limited performance or "
+        "feature support for your GPU."
+    )
+
+
 # Backward compatibility alias.
 print_aur_instructions = print_fallback_instructions
 

@@ -33,6 +33,9 @@ _340_version="340.108"
 # Required minimum official NVIDIA driver branch.
 _min_official_branch="580"
 
+# Fallback method for legacy NVIDIA branches unavailable in Manjaro.
+_fallback_method="nouveau"
+
 _nvidia_repo_base="https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2604/x86_64"
 _nvidia_chips_base="https://us.download.nvidia.com/XFree86/Linux-x86_64"
 
@@ -65,6 +68,11 @@ prepare() {
   # Set the required minimum official NVIDIA driver branch.
   sed -i -E \
     "s/^([[:space:]]*min_official_branch:).*/\\1 ${_min_official_branch}/" \
+    "${srcdir}/${pkgname}/nvidia_driver_assistant/data/distro.yaml"
+
+  # Select the fallback method for unsupported legacy NVIDIA branches.
+  sed -i -E \
+    "s/^([[:space:]]*fallback_method:).*/\\1 \"${_fallback_method}\"/" \
     "${srcdir}/${pkgname}/nvidia_driver_assistant/data/distro.yaml"
 
   # Download NVIDIA supportedchips documents.

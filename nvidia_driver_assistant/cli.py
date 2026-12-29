@@ -29,6 +29,7 @@ from .recommendation import (
 )
 from .output import (
     print_fallback_instructions,
+    print_nouveau_fallback_instructions,
     install_driver,
     print_instructions,
 )
@@ -36,6 +37,7 @@ from .mhwd_ids import (
     DEFAULT_IDS_DIR,
     check_ids,
     generate_ids,
+    get_available_mhwd_branches,
     select_mhwd_branch,
 )
 
@@ -245,6 +247,13 @@ def _print_ids_check_report(reports):
 
 
 def main():
+    # Detect the MISO live environment before processing command-line options.
+    # An available MISO MHWD package directory returns a set, even when empty.
+    # Outside the live environment, get_available_mhwd_branches() returns None.
+    miso_live_environment = (
+        get_available_mhwd_branches() is not None
+    )
+
     parser = argparse.ArgumentParser()
 
     parser.add_argument(
@@ -717,7 +726,18 @@ def main():
         else:
             unsupported_devices = fallback_devices
 
-        if unsupported_devices and fallback == "aur":
+        if unsupported_devices and fallback == "nouveau":
+            if mhwd_config:
+                # MHWD cannot install a branch handled by the Nouveau fallback.
+                exit(1)
+
+            print_nouveau_fallback_instructions(
+                unsupported_devices,
+                live_environment=miso_live_environment,
+            )
+            exit(0)
+
+        elif unsupported_devices and fallback == "aur":
             if mhwd_config:
                 # MHWD cannot install AUR-only branches.
                 exit(1)
