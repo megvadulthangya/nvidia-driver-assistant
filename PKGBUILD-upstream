@@ -18,7 +18,7 @@ makedepends=('git' 'curl' 'libarchive' 'gzip')
 _git_branch="manjaro"
 
 # Pinned source commit.
-_git_commit="6269950f6507485915be5cc69b0c84f6da5d07e9"
+_git_commit="81490f25730428edbd768d0eb5192870f97ba20b"
 
 # Primary Production Branch.
 _primary_branch="620"
