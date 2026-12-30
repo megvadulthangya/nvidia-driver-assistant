@@ -40,6 +40,7 @@ from .mhwd_ids import (
     get_available_mhwd_branches,
     select_mhwd_branch,
 )
+from .ids_report import write_check_report
 
 
 # JSON paths.
@@ -419,6 +420,14 @@ def main():
             "(default: %s)" % DEFAULT_IDS_DIR
         ),
     )
+    parser.add_argument(
+        "--report",
+        metavar="HTML",
+        help=(
+            "Write an enriched HTML report and an adjacent JSON report "
+            "(requires --check-ids)"
+        ),
+    )
 
     parser.add_argument(
         "--json",
@@ -434,6 +443,9 @@ def main():
     )
 
     args = parser.parse_args()
+
+    if args.report is not None and not args.check_ids:
+        parser.error("--report can only be used with --check-ids.")
 
     # Manual ID adjustments are available only while generating a list.
     if (
@@ -507,6 +519,27 @@ def main():
             sys.exit(1)
 
         exit_code = _print_ids_check_report(reports)
+
+        # Write the enriched file reports after the normal console audit.
+        # This also runs when the audit contains review items or file errors,
+        # provided check_ids() returned its per-file results.
+        if args.report is not None:
+            try:
+                html_path, json_path = write_check_report(
+                    reports,
+                    ids_dir=args.ids_dir,
+                    html_path=args.report,
+                )
+            except (OSError, ValueError) as exc:
+                print(
+                    "Error writing the NVIDIA ID audit report: %s" % exc,
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+
+            print("")
+            print("HTML report: %s" % html_path)
+            print("JSON report: %s" % json_path)
 
         if exit_code:
             sys.exit(exit_code)
