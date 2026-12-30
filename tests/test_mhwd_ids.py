@@ -200,150 +200,255 @@ class MHWDPackageDiscoveryTests(unittest.TestCase):
 
 class MHWDSelectableBranchTests(unittest.TestCase):
 
-    def test_gtx_750_ti_falls_back_to_highest_available_compatible_branch(self):
-        supported_documents = {
-            "620": {"2d98"},
-            "595": {"2d99"},
-            "580": {"1380"},
-            "470": {"1380"},
-            "390": {"1380"},
-            "340": {"1380"},
-        }
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.profile_dir = os.path.join(
+            self.temp_dir.name,
+            "graphic_drivers",
+        )
+        self.ids_dir = os.path.join(self.temp_dir.name, "ids")
+        os.makedirs(self.profile_dir)
+        os.makedirs(self.ids_dir)
 
-        with patch.dict(
-            mhwd_ids.supported_chips.SUPPORTED_CHIPS_BY_DRIVER,
-            supported_documents,
-            clear=True,
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def _create_profile(
+        self,
+        directory_name,
+        profile_name,
+        ids_filename,
+        device_ids,
+        extra_config="",
+    ):
+        profile_path = os.path.join(self.profile_dir, directory_name)
+        os.makedirs(profile_path)
+
+        config = (
+            "# mhwd Driver Config\n"
+            'NAME="%s"\n' % profile_name
+        )
+        config += (
+            'CLASSIDS="0300 0302"\n'
+            'VENDORIDS="10de"\n'
+            'DEVICEIDS=">/var/lib/mhwd/ids/pci/%s"\n' % ids_filename
+        )
+        config += extra_config
+
+        with open(
+            os.path.join(profile_path, "MHWDCONFIG"),
+            "w",
+            encoding="utf-8",
+        ) as stream:
+            stream.write(config)
+
+        with open(
+            os.path.join(self.ids_dir, ids_filename),
+            "w",
+            encoding="utf-8",
+        ) as stream:
+            stream.write("# MHWD NVIDIA IDs\n")
+            stream.write(" ".join(device_ids) + "\n")
+
+        return profile_path
+
+    def test_selects_highest_compatible_branch_present_in_mhwd_db(self):
+        self._create_profile(
+            "nvidia",
+            "video-nvidia",
+            "nvidia.ids",
+            ["2783"],
+        )
+        self._create_profile(
+            "nvidia-580xx",
+            "video-nvidia-580xx",
+            "nvidia-580xx.ids",
+            ["2783"],
+        )
+        self._create_profile(
+            "nvidia-470xx",
+            "video-nvidia-470xx",
+            "nvidia-470xx.ids",
+            ["2783"],
+        )
+
+        with patch.object(
+            mhwd_ids.supported_chips,
+            "SUPPORTED_CHIPS_PRIMARY_BRANCH",
+            "620",
         ):
-            with patch.object(
-                mhwd_ids.supported_chips,
-                "SUPPORTED_CHIPS_PRIMARY_BRANCH",
-                "620",
-            ):
-                with patch.object(
-                    mhwd_ids,
-                    "get_available_mhwd_branches",
-                    return_value={"latest", "470", "390", "340"},
-                ):
-                    branch = mhwd_ids.select_mhwd_branch("1380")
-
-        self.assertEqual(branch, "470")
-
-    def test_primary_branch_is_returned_as_current(self):
-        supported_documents = {
-            "620": {"2d98"},
-            "595": {"2d98"},
-            "580": {"2d98"},
-            "470": set(),
-            "390": set(),
-            "340": set(),
-        }
-
-        with patch.dict(
-            mhwd_ids.supported_chips.SUPPORTED_CHIPS_BY_DRIVER,
-            supported_documents,
-            clear=True,
-        ):
-            with patch.object(
-                mhwd_ids.supported_chips,
-                "SUPPORTED_CHIPS_PRIMARY_BRANCH",
-                "620",
-            ):
-                with patch.object(
-                    mhwd_ids,
-                    "get_available_mhwd_branches",
-                    return_value={"latest", "580"},
-                ):
-                    branch = mhwd_ids.select_mhwd_branch("2d98")
+            branch = mhwd_ids.select_mhwd_branch(
+                "0x2783",
+                profile_dir=self.profile_dir,
+                ids_dir=self.ids_dir,
+                min_official_branch=580,
+            )
 
         self.assertEqual(branch, "current")
 
-    def test_595_document_does_not_create_an_mhwd_selection(self):
-        supported_documents = {
-            "620": set(),
-            "595": {"1380"},
-            "580": set(),
-            "470": set(),
-            "390": set(),
-            "340": set(),
-        }
+    def test_future_branch_does_not_require_a_hardcoded_branch_entry(self):
+        self._create_profile(
+            "nvidia-710xx",
+            "video-nvidia-710xx",
+            "nvidia-710xx.ids",
+            ["1234"],
+        )
 
-        with patch.dict(
-            mhwd_ids.supported_chips.SUPPORTED_CHIPS_BY_DRIVER,
-            supported_documents,
-            clear=True,
-        ):
-            with patch.object(
-                mhwd_ids.supported_chips,
-                "SUPPORTED_CHIPS_PRIMARY_BRANCH",
-                "620",
-            ):
-                with patch.object(
-                    mhwd_ids,
-                    "get_available_mhwd_branches",
-                    return_value={"latest"},
-                ):
-                    branch = mhwd_ids.select_mhwd_branch("1380")
+        branch = mhwd_ids.select_mhwd_branch(
+            "1234",
+            profile_dir=self.profile_dir,
+            ids_dir=self.ids_dir,
+            min_official_branch=580,
+        )
 
-        self.assertIsNone(branch)
+        self.assertEqual(branch, "710")
 
-    def test_returns_none_when_no_compatible_branch_package_is_available(self):
-        supported_documents = {
-            "620": {"1abc"},
-            "595": set(),
-            "580": {"1380"},
-            "470": {"1380"},
-            "390": set(),
-            "340": set(),
-        }
+    def test_minimum_blocks_a_matching_legacy_profile(self):
+        self._create_profile(
+            "nvidia-470xx",
+            "video-nvidia-470xx",
+            "nvidia-470xx.ids",
+            ["0fc6"],
+        )
 
-        with patch.dict(
-            mhwd_ids.supported_chips.SUPPORTED_CHIPS_BY_DRIVER,
-            supported_documents,
-            clear=True,
-        ):
-            with patch.object(
-                mhwd_ids.supported_chips,
-                "SUPPORTED_CHIPS_PRIMARY_BRANCH",
-                "620",
-            ):
-                with patch.object(
-                    mhwd_ids,
-                    "get_available_mhwd_branches",
-                    return_value={"latest", "390"},
-                ):
-                    branch = mhwd_ids.select_mhwd_branch("1380")
+        branch = mhwd_ids.select_mhwd_branch(
+            "0fc6",
+            profile_dir=self.profile_dir,
+            ids_dir=self.ids_dir,
+            min_official_branch=580,
+        )
+
+        self.assertEqual(
+            branch,
+            mhwd_ids.MHWD_BRANCH_UNSUPPORTED,
+        )
+
+    def test_missing_legacy_profile_does_not_request_an_override(self):
+        self._create_profile(
+            "nvidia",
+            "video-nvidia",
+            "nvidia.ids",
+            ["2783"],
+        )
+
+        branch = mhwd_ids.select_mhwd_branch(
+            "0fc6",
+            profile_dir=self.profile_dir,
+            ids_dir=self.ids_dir,
+            min_official_branch=580,
+        )
 
         self.assertIsNone(branch)
 
-    def test_missing_live_package_directory_preserves_repository_mode(self):
-        supported_documents = {
-            "620": {"1abc"},
-            "595": {"1380"},
-            "580": {"1380"},
-            "470": {"1380"},
-            "390": set(),
-            "340": set(),
-        }
+    def test_hybrid_profile_uses_nvidia_vendor_block(self):
+        extra_config = (
+            'VENDORIDS="8086"\n'
+            'DEVICEIDS="*"\n'
+        )
+        self._create_profile(
+            "hybrid-intel-nvidia-470xx-prime",
+            "video-hybrid-intel-nvidia-470xx-prime",
+            "nvidia-470xx.ids",
+            ["0fc6"],
+            extra_config=extra_config,
+        )
 
-        with patch.dict(
-            mhwd_ids.supported_chips.SUPPORTED_CHIPS_BY_DRIVER,
-            supported_documents,
-            clear=True,
+        self.assertEqual(
+            mhwd_ids.select_mhwd_branch(
+                "0fc6",
+                profile_dir=self.profile_dir,
+                ids_dir=self.ids_dir,
+                min_official_branch=580,
+            ),
+            mhwd_ids.MHWD_BRANCH_UNSUPPORTED,
+        )
+        self.assertIsNone(
+            mhwd_ids.select_mhwd_branch(
+                "1234",
+                profile_dir=self.profile_dir,
+                ids_dir=self.ids_dir,
+                min_official_branch=580,
+            )
+        )
+
+    def test_blacklisted_device_is_not_selected(self):
+        self._create_profile(
+            "nvidia-470xx",
+            "video-nvidia-470xx",
+            "nvidia-470xx.ids",
+            ["0fc6"],
+            extra_config='BLACKLISTEDDEVICEIDS="0fc6"\n',
+        )
+
+        self.assertIsNone(
+            mhwd_ids.select_mhwd_branch(
+                "0fc6",
+                profile_dir=self.profile_dir,
+                ids_dir=self.ids_dir,
+                min_official_branch=580,
+            )
+        )
+
+    def test_mismatched_profile_directory_and_name_are_ignored(self):
+        self._create_profile(
+            "nvidia-580xx",
+            "video-nvidia",
+            "nvidia.ids",
+            ["0fc6"],
+        )
+
+        profiles = mhwd_ids.discover_mhwd_nvidia_profiles(
+            self.profile_dir,
+            self.ids_dir,
+        )
+
+        self.assertEqual(profiles, {})
+        self.assertIsNone(
+            mhwd_ids.select_mhwd_branch(
+                "0fc6",
+                profile_dir=self.profile_dir,
+                ids_dir=self.ids_dir,
+                min_official_branch=580,
+            )
+        )
+
+    def test_configured_minimum_is_used_by_default(self):
+        self._create_profile(
+            "nvidia-470xx",
+            "video-nvidia-470xx",
+            "nvidia-470xx.ids",
+            ["0fc6"],
+        )
+
+        with patch(
+            "nvidia_driver_assistant.config.DISTRO_REGISTRY",
+            {"manjaro": {"min_official_branch": 580}},
         ):
-            with patch.object(
-                mhwd_ids.supported_chips,
-                "SUPPORTED_CHIPS_PRIMARY_BRANCH",
-                "620",
-            ):
-                with patch.object(
-                    mhwd_ids,
-                    "get_available_mhwd_branches",
-                    return_value=None,
-                ):
-                    branch = mhwd_ids.select_mhwd_branch("1380")
+            branch = mhwd_ids.select_mhwd_branch(
+                "0fc6",
+                profile_dir=self.profile_dir,
+                ids_dir=self.ids_dir,
+            )
 
-        self.assertEqual(branch, "580")
+        self.assertEqual(
+            branch,
+            mhwd_ids.MHWD_BRANCH_UNSUPPORTED,
+        )
+
+    def test_missing_profile_database_returns_none(self):
+        missing_dir = os.path.join(
+            self.temp_dir.name,
+            "missing-graphic-drivers",
+        )
+
+        self.assertIsNone(
+            mhwd_ids.select_mhwd_branch(
+                "0fc6",
+                profile_dir=missing_dir,
+                ids_dir=self.ids_dir,
+                min_official_branch=580,
+            )
+        )
 
 
 class GenerateMHWDIDsTests(unittest.TestCase):
@@ -609,7 +714,7 @@ class MHWDIDsCLITests(unittest.TestCase):
             stdout.getvalue(),
         )
 
-    def test_mhwd_branch_resolution_uses_available_branch_selector(self):
+    def test_mhwd_branch_resolution_uses_profile_selector(self):
         with patch.object(
             cli,
             "select_mhwd_branch",
@@ -619,6 +724,33 @@ class MHWDIDsCLITests(unittest.TestCase):
 
         selector.assert_called_once_with("0x1380")
         self.assertEqual(branch, "470")
+
+    def test_mhwd_branch_cli_prints_unsupported_sentinel(self):
+        output = io.StringIO()
+
+        with patch.object(
+            cli,
+            "select_mhwd_branch",
+            return_value=mhwd_ids.MHWD_BRANCH_UNSUPPORTED,
+        ):
+            with patch(
+                "sys.argv",
+                [
+                    "nvidia-driver-assistant",
+                    "--mhwd-branch",
+                    "--mhwd-device-id",
+                    "0fc6",
+                ],
+            ):
+                with contextlib.redirect_stdout(output):
+                    with self.assertRaises(SystemExit) as result:
+                        cli.main()
+
+        self.assertEqual(result.exception.code, 0)
+        self.assertEqual(
+            output.getvalue().strip(),
+            mhwd_ids.MHWD_BRANCH_UNSUPPORTED,
+        )
 
     def test_ids_dir_is_not_accepted_for_generation(self):
         with patch(

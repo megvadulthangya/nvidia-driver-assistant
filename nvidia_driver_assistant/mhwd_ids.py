@@ -8,6 +8,11 @@ import os
 import re
 
 from . import supported_chips
+from .mhwd_profiles import (
+    MHWD_BRANCH_UNSUPPORTED,
+    discover_mhwd_nvidia_profiles,
+    select_mhwd_branch_from_profiles,
+)
 
 
 DEFAULT_IDS_DIR = "/var/lib/mhwd/ids/pci"
@@ -27,8 +32,9 @@ DRIVER_FILES = {
 
 DRIVER_ORDER = ("latest", "580", "470", "390", "340")
 
-# Only these package families correspond to selectable MHWD driver branches.
-# The generic nvidia-utils package represents the primary Production Branch.
+# These package prefixes are used only to detect NVIDIA packages in the MISO
+# live image. MHWD branch selection is based on the actual graphic_drivers
+# profiles and their referenced .ids files, not this list.
 MHWD_DRIVER_PACKAGE_PREFIXES = {
     "latest": "nvidia-utils-",
     "580": "nvidia-580xx-utils-",
@@ -62,11 +68,10 @@ def normalize_branch(branch):
 
 
 def get_supported_branches(device_id):
-    """Return all NVIDIA branches supporting a PCI device ID.
+    """Return all NVIDIA branches documented as supporting a PCI device ID.
 
-    Branches are returned from highest to lowest numeric priority.
-    The result uses explicit numeric branch identifiers, such as 620
-    and 595.
+    This is used by the NVIDIA supportedchips-based reporting tools. The
+    MHWD installation helper uses the local MHWD profile database instead.
     """
     value = str(device_id or "").strip()
     match = ID_TOKEN_RE.fullmatch(value)
@@ -96,16 +101,13 @@ def get_supported_branches(device_id):
 
 
 def get_available_mhwd_branches(pkg_dir=None):
-    """Return MHWD driver branches represented by local package archives.
+    """Return NVIDIA package families present in the MISO package directory.
 
-    Only the main NVIDIA utils package is used as the presence marker.
-    MHWD remains responsible for resolving and installing the profile's
-    other dependencies, including the kernel module.
+    This helper is retained for MISO live-environment detection. It is not
+    used to decide which branch can be passed to MHWD.
 
-    Returns:
-        set: Available branch keys, using "latest" for nvidia-utils.
-        None: The local MHWD package directory is not available, so
-              package availability cannot be determined here.
+    Returns a set when the directory is available, or None when it is absent
+    or cannot be read.
     """
     if pkg_dir is None:
         pkg_dir = DEFAULT_MHWD_PKG_DIR
@@ -148,61 +150,28 @@ def get_available_mhwd_branches(pkg_dir=None):
     return available
 
 
-def select_mhwd_branch(device_id, pkg_dir=None):
-    """Select the highest-priority compatible branch available to MHWD.
+def select_mhwd_branch(
+    device_id,
+    profile_dir=None,
+    ids_dir=None,
+    min_official_branch=None,
+):
+    """Select a compatible branch from profiles actually present in MHWD DB.
 
-    The hardware compatibility list comes from get_supported_branches().
-    When the MISO package directory exists, only branches represented
-    by their main NVIDIA utils package are considered available.
+    Branch names and PCI-ID membership are discovered from each profile's
+    MHWDCONFIG and referenced NVIDIA .ids file. The Manjaro minimum is applied
+    after compatibility and profile availability have been established.
 
-    The generic nvidia-utils package maps to the primary document branch
-    and is returned to MHWD as "current".
-
-    If the MISO package directory is absent, package availability cannot
-    be checked; the known MHWD branch families remain eligible so normal
-    repository-based installations retain their existing behaviour.
-
-    Returns:
-        "current" for the primary Production Branch;
-        a numeric string for a compatible legacy branch;
-        None if no selectable branch is found.
+    Returns 'current', a numeric branch, MHWD_BRANCH_UNSUPPORTED when a
+    matching profile exists only below the configured minimum, or None when
+    no matching NVIDIA profile exists and MHWD should retain its own choice.
     """
-    compatible_branches = get_supported_branches(device_id)
-
-    if not compatible_branches:
-        return None
-
-    available_branches = get_available_mhwd_branches(pkg_dir)
-
-    if available_branches is None:
-        # Outside the MISO live environment, MHWD/pacman can resolve
-        # packages through the configured repositories.
-        available_branches = set(DRIVER_FILES)
-
-    primary_branch = str(
-        supported_chips.SUPPORTED_CHIPS_PRIMARY_BRANCH or ""
+    return select_mhwd_branch_from_profiles(
+        device_id,
+        profile_dir=profile_dir,
+        ids_dir=ids_dir,
+        min_official_branch=min_official_branch,
     )
-
-    for branch in compatible_branches:
-        # The generic nvidia-utils package is the MHWD package for the
-        # currently selected primary Production Branch.
-        if branch == primary_branch:
-            if "latest" in available_branches:
-                return "current"
-
-            continue
-
-        # Only branches with a corresponding MHWD package family are
-        # eligible. This deliberately excludes the separately tracked
-        # 595 document, for which this project has no MHWD package family.
-        if (
-            branch in DRIVER_FILES
-            and branch != "latest"
-            and branch in available_branches
-        ):
-            return branch
-
-    return None
 
 
 def _get_document_ids(branch):
