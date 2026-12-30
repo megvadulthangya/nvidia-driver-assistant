@@ -22,105 +22,63 @@ def _default_data_dir():
     )
 
 
-def _document_records(path):
-    """Return the same primary device rows used by parse_current()."""
+def _catalog_records(path, document_branch, include_legacy_sections=False):
+    """Return (driver_branch, row) pairs for the diagnostic device catalog.
+
+    The latest Production Branch document is parsed in full, including its
+    embedded legacy sections. Other documents contribute only their own
+    primary supported-device lists.
+
+    This function is exclusively for diagnostics. ID generation continues
+    to use supported_chips.parse_current() and
+    supported_chips.parse_legacy_supportedchips().
+    """
     rows = supported_chips.parse_records(path)
 
     if rows:
-        current_rows = [
-            row for row in rows
-            if row.get("branch") == "current"
-        ]
-        if current_rows:
-            return current_rows
+        if include_legacy_sections:
+            result = []
 
-    # Product-table documents (including 470/390/340) do not have the
-    # section-anchor format. parse_current() falls back to this parser too.
-    return supported_chips.parse_legacy_records(path) or []
+            for row in rows:
+                section_branch = row.get("branch")
 
+                if section_branch == "current":
+                    target_branch = str(document_branch)
 
-def build_document_catalog(data_dir=None):
-    """Build {branch: {device_id: [names]}} from packaged NVIDIA HTML files.
+                elif (
+                    isinstance(section_branch, str)
+                    and section_branch.isdigit()
+                ):
+                    target_branch = section_branch
 
-    The document set and parsing rules intentionally mirror
-    supported_chips.load_supported_driver_sets()/parse_current(), so this
-    catalog describes the same devices against which --check-ids validates
-    each .ids file.
-    """
-    if data_dir is None:
-        data_dir = _default_data_dir()
+                else:
+                    continue
 
-    data_dir = os.path.abspath(os.path.expanduser(data_dir))
-    catalog = {}
-    warnings = []
+                result.append((target_branch, row))
 
-    for branch in supported_chips.get_available_document_branches(data_dir):
-        path = os.path.join(
-            data_dir,
-            "supportedchips%s.html" % branch,
-        )
+            if result:
+                return result
 
-        try:
-            rows = _document_records(path)
-        except (OSError, ValueError) as exc:
-            warnings.append(
-                "Could not parse NVIDIA %s document: %s" % (branch, exc)
-            )
-            continue
+        else:
+            current_rows = [
+                row for row in rows
+                if row.get("branch") == "current"
+            ]
 
-        devices = defaultdict(set)
+            if current_rows:
+                return [
+                    (str(document_branch), row)
+                    for row in current_rows
+                ]
 
-        for row in rows:
-            device_id = str(row.get("device_id", "")).strip().lower()
-            if device_id.startswith("0x"):
-                device_id = device_id[2:]
+    # Product-table documents, including the independent 470/390/340
+    # documents, do not necessarily use section anchors.
+    table_rows = supported_chips.parse_legacy_records(path) or []
 
-            if len(device_id) != 4:
-                continue
-
-            # Keep the ID even when NVIDIA's row has no readable name.
-            # That still lets the audit recognize its documented branch.
-            name = " ".join(
-                str(row.get("name_text", "")).split()
-            )
-            devices[device_id]
-            if name:
-                devices[device_id].add(name)
-
-        if not devices:
-            warnings.append(
-                "No NVIDIA device entries were parsed from %s" % path
-            )
-            continue
-
-        unnamed_count = sum(
-            1 for names in devices.values() if not names
-        )
-        if unnamed_count:
-            warnings.append(
-                "%d device ID(s) in %s have no parsed product name"
-                % (unnamed_count, path)
-            )
-
-        catalog[branch] = {
-            device_id: sorted(names, key=str.casefold)
-            for device_id, names in devices.items()
-        }
-
-    return catalog, warnings
-
-
-def _primary_document_branch():
-    return (
-        supported_chips.get_primary_document_branch()
-        or "620"
-    )
-
-
-def _branch_for_ids_file(branch):
-    if branch == "latest":
-        return _primary_document_branch()
-    return str(branch)
+    return [
+        (str(document_branch), row)
+        for row in table_rows
+    ]
 
 
 def _branch_sort_key(branch):
@@ -130,8 +88,123 @@ def _branch_sort_key(branch):
         return -1
 
 
+def build_document_catalog(data_dir=None):
+    """Build {branch: {device_id: [names]}} from NVIDIA HTML documents.
+
+    The latest Production Branch document contributes all of its parsed
+    Current and legacy sections. Independently packaged branch documents
+    contribute their own primary supported-device lists.
+
+    This broader catalog is used only by the diagnostic report. It does not
+    change the narrower device sets used when generating MHWD .ids files.
+    """
+    if data_dir is None:
+        data_dir = _default_data_dir()
+
+    data_dir = os.path.abspath(os.path.expanduser(data_dir))
+    catalog = defaultdict(lambda: defaultdict(set))
+    warnings = []
+
+    primary_branch = (
+        supported_chips.get_primary_document_branch(data_dir)
+        or "620"
+    )
+
+    document_branches = (
+        supported_chips.get_available_document_branches(data_dir)
+    )
+
+    for document_branch in document_branches:
+        path = os.path.join(
+            data_dir,
+            "supportedchips%s.html" % document_branch,
+        )
+
+        include_legacy_sections = (
+            str(document_branch) == str(primary_branch)
+        )
+
+        try:
+            rows = _catalog_records(
+                path,
+                document_branch,
+                include_legacy_sections=include_legacy_sections,
+            )
+        except (OSError, ValueError) as exc:
+            warnings.append(
+                "Could not parse NVIDIA %s document: %s"
+                % (document_branch, exc)
+            )
+            continue
+
+        if not rows:
+            warnings.append(
+                "No NVIDIA device entries were parsed from %s" % path
+            )
+            continue
+
+        unnamed_ids = set()
+
+        for target_branch, row in rows:
+            device_id = str(
+                row.get("device_id", "")
+            ).strip().lower()
+
+            if device_id.startswith("0x"):
+                device_id = device_id[2:]
+
+            if len(device_id) != 4:
+                continue
+
+            # Retain IDs even when the HTML row does not contain a readable
+            # product name. Their branch membership is still useful.
+            name = " ".join(
+                str(row.get("name_text", "")).split()
+            )
+
+            catalog[target_branch][device_id]
+
+            if name:
+                catalog[target_branch][device_id].add(name)
+            else:
+                unnamed_ids.add(device_id)
+
+        if unnamed_ids:
+            warnings.append(
+                "%d device ID(s) in %s have no parsed product name"
+                % (len(unnamed_ids), path)
+            )
+
+    normalized_catalog = {}
+
+    for branch in sorted(
+        catalog,
+        key=_branch_sort_key,
+        reverse=True,
+    ):
+        normalized_catalog[branch] = {
+            device_id: sorted(names, key=str.casefold)
+            for device_id, names in catalog[branch].items()
+        }
+
+    return normalized_catalog, warnings
+
+
+def _primary_document_branch(data_dir=None):
+    return (
+        supported_chips.get_primary_document_branch(data_dir)
+        or "620"
+    )
+
+
+def _branch_for_ids_file(branch, data_dir=None):
+    if branch == "latest":
+        return _primary_document_branch(data_dir)
+    return str(branch)
+
+
 def _build_device_index(catalog):
-    """Return per-ID names and every document branch that lists the ID."""
+    """Return per-ID names and every documented compatible branch."""
     index = {}
 
     for branch, devices in catalog.items():
@@ -152,16 +225,23 @@ def build_report_data(reports, ids_dir=None, data_dir=None):
     device_index = _build_device_index(catalog)
 
     enriched_reports = []
+
     for original in reports:
         report = dict(original)
         branch = str(report.get("branch", ""))
-        document_branch = _branch_for_ids_file(branch)
+
+        document_branch = _branch_for_ids_file(
+            branch,
+            data_dir,
+        )
         branch_devices = catalog.get(document_branch, {})
 
         missing_devices = []
+
         for device_id in report.get("missing_ids", []):
             names = branch_devices.get(device_id, [])
             index_entry = device_index.get(device_id, {})
+
             missing_devices.append(
                 {
                     "device_id": device_id,
@@ -176,6 +256,7 @@ def build_report_data(reports, ids_dir=None, data_dir=None):
 
         misplaced_devices = []
         unknown_ids = []
+
         for device_id in report.get("undocumented_ids", []):
             index_entry = device_index.get(device_id)
 
@@ -185,6 +266,7 @@ def build_report_data(reports, ids_dir=None, data_dir=None):
                     key=_branch_sort_key,
                     reverse=True,
                 )
+
                 misplaced_devices.append(
                     {
                         "device_id": device_id,
@@ -195,6 +277,7 @@ def build_report_data(reports, ids_dir=None, data_dir=None):
                         "documented_branches": branches,
                     }
                 )
+
             else:
                 unknown_ids.append(device_id)
 
@@ -206,6 +289,7 @@ def build_report_data(reports, ids_dir=None, data_dir=None):
                 "unknown_ids": unknown_ids,
             }
         )
+
         enriched_reports.append(report)
 
     summary = {
@@ -241,7 +325,9 @@ def build_report_data(reports, ids_dir=None, data_dir=None):
 
     return {
         "schema_version": _REPORT_SCHEMA_VERSION,
-        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "generated_at": datetime.now(timezone.utc).isoformat(
+            timespec="seconds"
+        ),
         "ids_directory": os.path.abspath(
             os.path.expanduser(ids_dir or "/var/lib/mhwd/ids/pci")
         ),
@@ -273,17 +359,23 @@ def _render_device_table(items, columns):
         "<th>%s</th>" % _escape(heading)
         for heading, _ in columns
     )
+
     rows = []
 
     for item in items:
         cells = []
+
         for _, key in columns:
             value = item.get(key, "")
+
             if key == "names":
                 value = _format_names(value)
+
             elif key == "documented_branches":
                 value = _format_branches(value)
+
             cells.append("<td>%s</td>" % _escape(value))
+
         rows.append("<tr>%s</tr>" % "".join(cells))
 
     return (
@@ -294,8 +386,9 @@ def _render_device_table(items, columns):
 
 
 def render_html_report(data):
-    """Render a self-contained HTML report; all source-derived text is escaped."""
+    """Render a self-contained HTML report; source-derived text is escaped."""
     summary = data["summary"]
+
     summary_labels = (
         ("Files checked", "files_checked"),
         ("Matching files", "files_matching"),
@@ -321,16 +414,20 @@ def render_html_report(data):
         document_branch = str(report.get("document_branch", "unknown"))
 
         if branch == "latest":
-            branch_label = "Latest production branch (%s)" % document_branch
+            branch_label = (
+                "Latest production branch (%s)" % document_branch
+            )
         else:
             branch_label = "NVIDIA %s branch" % branch
 
         if "error" in report:
             status = "ERROR"
             status_class = "error"
+
         elif report.get("matches"):
             status = "MATCH"
             status_class = "ok"
+
         else:
             status = "REVIEW"
             status_class = "review"
@@ -353,7 +450,10 @@ def render_html_report(data):
         detail_parts = [
             '<section class="file-card">',
             "<h2>%s <small>%s</small></h2>"
-            % (_escape(report.get("filename", "")), _escape(branch_label)),
+            % (
+                _escape(report.get("filename", "")),
+                _escape(branch_label),
+            ),
         ]
 
         if "error" in report:
@@ -361,6 +461,7 @@ def render_html_report(data):
                 '<p class="alert error-text">%s</p>'
                 % _escape(report["error"])
             )
+
         else:
             detail_parts.append(
                 '<p class="meta">%s listed IDs · %s documented IDs</p>'
@@ -395,23 +496,31 @@ def render_html_report(data):
             )
 
             unknown_ids = report.get("unknown_ids", [])
+
             if unknown_ids:
                 detail_parts.append(
                     '<p class="id-list">%s</p>'
                     % _escape(", ".join(unknown_ids))
                 )
             else:
-                detail_parts.append('<p class="empty">None</p>')
+                detail_parts.append(
+                    '<p class="empty">None</p>'
+                )
 
             detail_parts.append("<h3>Duplicate IDs</h3>")
             detail_parts.append(
                 '<p class="id-list">%s</p>'
-                % _escape(", ".join(report.get("duplicate_ids", [])) or "None")
+                % _escape(
+                    ", ".join(report.get("duplicate_ids", [])) or "None"
+                )
             )
+
             detail_parts.append("<h3>Unrecognized entries</h3>")
             detail_parts.append(
                 '<p class="id-list">%s</p>'
-                % _escape(", ".join(report.get("invalid_tokens", [])) or "None")
+                % _escape(
+                    ", ".join(report.get("invalid_tokens", [])) or "None"
+                )
             )
 
         detail_parts.append("</section>")
@@ -425,10 +534,14 @@ def render_html_report(data):
             "</tr></thead><tbody>%s</tbody></table></div>"
             % "".join(overview_rows)
         )
+
     else:
-        overview = '<p class="empty">No NVIDIA .ids files were checked.</p>'
+        overview = (
+            '<p class="empty">No NVIDIA .ids files were checked.</p>'
+        )
 
     warnings = ""
+
     if data.get("catalog_warnings"):
         warnings = (
             '<section class="warning"><h2>Documentation parsing warnings</h2>'
@@ -509,16 +622,19 @@ def _resolve_output_paths(html_path):
 
     if not extension:
         path = path + ".html"
+
     elif extension.lower() != ".html":
         raise ValueError("--report must name an .html file")
 
     json_path = os.path.splitext(path)[0] + ".json"
+
     return path, json_path
 
 
 def write_check_report(reports, ids_dir=None, html_path=None, data_dir=None):
     """Write the enriched HTML report and its adjacent machine-readable JSON."""
     html_path, json_path = _resolve_output_paths(html_path)
+
     report_data = build_report_data(
         reports,
         ids_dir=ids_dir,
