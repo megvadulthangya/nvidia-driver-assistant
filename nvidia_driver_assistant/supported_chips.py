@@ -27,6 +27,12 @@ _DOCUMENT_RE = re.compile(
     re.IGNORECASE,
 )
 
+_DOCUMENT_VERSION_RE = re.compile(
+    r"\bfollow\s+the\s+link\s+for\s+the\s+"
+    r"(?P<version>\d+(?:\.\d+){1,3})\s+driver\b",
+    re.IGNORECASE,
+)
+
 _SECTION_RE = re.compile(
     r"^legacy_(\d+)(?:\.\d+)*\.xx$",
     re.IGNORECASE,
@@ -157,6 +163,25 @@ def _get_branch_document_path(branch, data_dir=None):
         data_dir,
         "supportedchips%s.html" % branch,
     )
+
+
+def get_document_path(branch, data_dir=None):
+    """Return the NVIDIA supportedchips document path for a driver branch.
+
+    ``latest`` and ``6xx`` resolve to the primary Production Branch document.
+    Numeric branches resolve to their independently tracked documents.
+    """
+    value = str(branch).strip().lower()
+
+    if value in ("latest", "6xx"):
+        return get_primary_document_path(data_dir)
+
+    if not re.fullmatch(r"\d{3}", value):
+        raise ValueError(
+            "Unsupported NVIDIA document branch: %s" % branch
+        )
+
+    return _get_branch_document_path(value, data_dir)
 
 
 class _SupportedChipsHTMLParser(HTMLParser):
@@ -340,6 +365,69 @@ class _LegacySupportedChipsHTMLParser(HTMLParser):
         )
 
 
+class _DocumentTextHTMLParser(HTMLParser):
+    """Collect text from an NVIDIA HTML document."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+
+    def handle_data(self, data):
+        if data and data.strip():
+            self.parts.append(data.strip())
+
+
+def parse_document_version(content):
+    """Extract the driver version referenced by an NVIDIA supportedchips page.
+
+    NVIDIA's supportedchips documents identify their driver version in prose
+    similar to:
+
+        follow the link for the 580.196.11 driver
+
+    The HTML may split this sentence across multiple elements, so the parser
+    first collects the document text and then searches the normalized text.
+    """
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError(
+            "NVIDIA supportedchips document is empty"
+        )
+
+    parser = _DocumentTextHTMLParser()
+
+    try:
+        parser.feed(content)
+        parser.close()
+    except Exception as exc:
+        raise ValueError(
+            "Could not parse NVIDIA supportedchips HTML: %s" % exc
+        ) from exc
+
+    document_text = " ".join(parser.parts)
+    document_text = " ".join(document_text.split())
+
+    versions = sorted(
+        set(
+            _DOCUMENT_VERSION_RE.findall(document_text)
+        )
+    )
+
+    if not versions:
+        raise ValueError(
+            "Could not find the NVIDIA driver version in "
+            "the supportedchips document"
+        )
+
+    if len(versions) > 1:
+        raise ValueError(
+            "Multiple NVIDIA driver versions found in "
+            "the supportedchips document: %s"
+            % ", ".join(versions)
+        )
+
+    return versions[0]
+
+
 def parse_html(content):
     """Parse modern NVIDIA HTML and return row records, or None if empty."""
     if not isinstance(content, str) or not content.strip():
@@ -413,6 +501,36 @@ def _read_document(path, label):
             exc,
         )
         return None
+
+
+def get_document_version(path):
+    """Return the actual driver version referenced by a document.
+
+    A missing file returns None. This is useful for source-tree unit tests
+    where the downloaded NVIDIA HTML documents are deliberately absent.
+    An existing but unreadable or unrecognized document raises ValueError.
+    """
+    if not os.path.isfile(path):
+        logging.debug(
+            "supported_chips: version document not found: %s",
+            path,
+        )
+        return None
+
+    content = _read_document(path, "version")
+
+    if content is None:
+        raise ValueError(
+            "Could not read NVIDIA supportedchips document: %s" % path
+        )
+
+    try:
+        return parse_document_version(content)
+    except ValueError as exc:
+        raise ValueError(
+            "Could not determine NVIDIA driver version from %s: %s"
+            % (path, exc)
+        ) from exc
 
 
 def parse_records(path=None):
