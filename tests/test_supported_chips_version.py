@@ -106,11 +106,11 @@ class SupportedChipsDocumentVersionTests(unittest.TestCase):
                 data_dir=tmpdir,
             )
 
-        self.assertEqual(latest_path, primary_path)
-        self.assertEqual(
-            supported_chips.get_document_version(latest_path),
-            "620.85.02",
-        )
+            self.assertEqual(latest_path, primary_path)
+            self.assertEqual(
+                supported_chips.get_document_version(latest_path),
+                "620.85.02",
+            )
 
     def test_legacy_branches_resolve_to_their_own_documents(self):
         versions = {
